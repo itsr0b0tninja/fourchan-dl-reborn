@@ -1,31 +1,50 @@
-name: Probe 5chan live Bitsocial protocol (isolated)
+name: Verify live 5chan gateway integration (not a release)
 on:
   push:
     branches: [test-live-5chan-protocol]
-  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  live-network-proof:
+  windows-live-qt:
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: msys2/setup-msys2@v2
         with:
-          node-version: '24'
-      - name: Probe gateway live board, thread, and pagination JSON
-        shell: pwsh
-        run: node ci/liveprobe/rawprobe.mjs
-      - name: Install live protocol client
-        shell: pwsh
-        run: npm install --prefix ci/liveprobe --no-save --no-package-lock --omit=dev @pkcprotocol/pkc-js@0.0.200
-      - name: Prove current board, post page and thread from P2P network
-        shell: pwsh
-        run: node ci/liveprobe/probe.mjs
-      - name: Measure JavaScript runtime dependencies
-        shell: pwsh
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-make
+            mingw-w64-ucrt-x86_64-qt5-base
+            mingw-w64-ucrt-x86_64-qt5-tools
+            mingw-w64-ucrt-x86_64-openssl
+      - name: Compile standalone live 5chan DLL and Qt tests
+        shell: msys2 {0}
         run: |
-          $files = Get-ChildItem ci/liveprobe/node_modules -Recurse -File
-          Write-Host "Installed dependency file count: $($files.Count)"
-          Write-Host "Installed dependency bytes: $(($files | Measure-Object Length -Sum).Sum)"
+          set -euo pipefail
+          mkdir -p portable
+          pushd plugins/parser5chan
+          qmake-qt5 parser5chan.pro
+          mingw32-make -j2
+          popd
+          pushd ci
+          qmake-qt5 parser5chan-smoke.pro
+          mingw32-make -j2
+          qmake-qt5 live-5chan-network-smoke.pro
+          mingw32-make -j2
+          popd
+          test -s plugins/parser5chan.dll
+          test -s portable/parser5chan-smoke.exe
+          test -s portable/live-5chan-network-smoke.exe
+      - name: Check live parser without network
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          portable/parser5chan-smoke.exe
+      - name: Retrieve actual live /b/ thread and combined /all/ via Qt
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          portable/live-5chan-network-smoke.exe
