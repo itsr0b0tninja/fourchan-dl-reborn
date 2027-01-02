@@ -1,4 +1,5 @@
 #include "parser5chan.h"
+#include "live5chan_gateway.h"
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -6,90 +7,8 @@
 #include <QJsonParseError>
 #include <QRegExp>
 #include <QHostAddress>
-#include <QUrlQuery>
 
 namespace {
-struct BoardAddress { const char *code; const char *address; };
-// Snapshot of the 5chan directory candidates from bitsocialforge/5archive.
-// A DLL update can refresh these without changing Reborn. Exact .bso addresses
-// may also be pasted directly in the 5chan URL fragment.
-const BoardAddress kBoards[] = {
-    { "3", "3dcg-posting.bso" },
-    { "a", "anime-and-manga.bso" },
-    { "adv", "advice-posting.bso" },
-    { "an", "animals-and-nature.bso" },
-    { "b", "random-nsfw.bso" },
-    { "bant", "international-nsfw.bso" },
-    { "biz", "bizraelis.bso" },
-    { "c", "anime-cute.bso" },
-    { "ck", "food-and-cooking.bso" },
-    { "co", "comics-and-cartoons.bso" },
-    { "diy", "do-it-yourself.bso" },
-    { "f", "flash-posting.bso" },
-    { "fa", "fashion-posting.bso" },
-    { "fit", "fitness-posting.bso" },
-    { "g", "technology-posting.bso" },
-    { "gd", "graphic-design.bso" },
-    { "gif", "adult-gif.bso" },
-    { "his", "history-posting.bso" },
-    { "i", "oekaki-posting.bso" },
-    { "ic", "artwork-critique.bso" },
-    { "int", "international-sfw.bso" },
-    { "jp", "otaku-culture.bso" },
-    { "k", "weapons-posting.bso" },
-    { "lit", "literature-posting.bso" },
-    { "m", "mecha-posting.bso" },
-    { "mlp", "pony-posting.bso" },
-    { "mu", "music-posting.bso" },
-    { "n", "transportation-posting.bso" },
-    { "news", "current-news.bso" },
-    { "o", "auto-posting.bso" },
-    { "out", "outdoors-posting.bso" },
-    { "p", "photography-posting.bso" },
-    { "po", "papercraft-and-origami.bso" },
-    { "pol", "nothing-is-beyond-our-reach.bso" },
-    { "pw", "professional-wrestling.bso" },
-    { "q", "5chan-feedback.bso" },
-    { "qst", "quests-posting.bso" },
-    { "r", "adult-requests.bso" },
-    { "r9k", "robot9002.bso" },
-    { "s5s", "shit-5chan-says.bso" },
-    { "sci", "science-and-math.bso" },
-    { "soc", "cams-and-meetups.bso" },
-    { "sp", "sports-posting.bso" },
-    { "t", "torrentz.bso" },
-    { "tg", "traditional-games.bso" },
-    { "toy", "toys-posting.bso" },
-    { "trash", "off-topic.bso" },
-    { "trv", "travel-posting.bso" },
-    { "tv", "television-and-film.bso" },
-    { "v", "videogames-posting.bso" },
-    { "vg", "videogame-generals.bso" },
-    { "vip", "very-important-posts.bso" },
-    { "vm", "videogames-multiplayer.bso" },
-    { "vmg", "videogames-mobile.bso" },
-    { "vp", "pokemon-posting.bso" },
-    { "vr", "retro-games.bso" },
-    { "vrpg", "videogames-rpg.bso" },
-    { "vst", "videogames-strategy.bso" },
-    { "vt", "virtual-youtubers.bso" },
-    { "w", "anime-wallpapers.bso" },
-    { "wg", "wallpapers-general.bso" },
-    { "wsg", "worksafe-gif.bso" },
-    { "wsr", "worksafe-requests.bso" },
-    { "x", "paranormal-posting.bso" },
-    { "xs", "extreme-sports.bso" }
-};
-QString addressFor(const QString &board) {
-    if (board.endsWith(".bso", Qt::CaseInsensitive) &&
-            QRegExp("^[a-zA-Z0-9.-]+\\.bso$").exactMatch(board))
-        return board;
-    for (const BoardAddress &candidate : kBoards) {
-        if (board == QLatin1String(candidate.code))
-            return QLatin1String(candidate.address);
-    }
-    return QString();
-}
 QString extensionFor(const QUrl &url) {
     const QString suffix = QFileInfo(url.path()).suffix().toLower();
     static const QStringList supported = QStringList()
@@ -118,18 +37,11 @@ QString safeFilename(const QString &cid, const QUrl &url, const QString &suffix)
     basename = basename.left(65);
     return QString("%1-%2.%3").arg(cid.left(14), basename, suffix);
 }
-QUrl apiUrlFor(const QString &path) {
-    QUrl url;
-    url.setScheme("https");
-    url.setHost("api.5archive.org");
-    url.setPath(path);
-    return url;
-}
 }
 
 Parser5chan::Parser5chan() : catalogMode(false) { resetResult(); }
 QString Parser5chan::getAuthor() { return "4Chan Downloader Reborn contributors"; }
-QString Parser5chan::getPluginName() { return "5chan.app Parser (5archive backend)"; }
+QString Parser5chan::getPluginName() { return "5chan.app Live Bitsocial Parser"; }
 QString Parser5chan::getVersion() { return _LIB_VERSION; }
 QString Parser5chan::getDomain() { return "5chan.app"; }
 
@@ -147,9 +59,7 @@ void Parser5chan::resetResult() {
 }
 
 void Parser5chan::setURL(QUrl url) {
-    // A response from the indexer must not discard the human board route;
-    // the latter is needed when building real 5chan thread URLs.
-    if (url.host().compare("api.5archive.org", Qt::CaseInsensitive) == 0) return;
+    // Live localhost gateway responses must not overwrite the 5chan URL route.
     if (url.host().compare("5chan.app", Qt::CaseInsensitive) != 0) return;
     const QStringList route = url.fragment().split('/', QString::SkipEmptyParts);
     if (route.isEmpty()) return;
@@ -164,35 +74,19 @@ QUrl Parser5chan::alterUrl(QUrl source) {
     const QStringList route = source.fragment().split('/', QString::SkipEmptyParts);
     if (route.isEmpty()) return source;
     const QString board = route.at(0).toLower();
+    Live5chanGateway *gateway = Live5chanGateway::instance();
+    if (!gateway->ready()) return source;
     if (route.size() >= 3 && route.at(1) == "thread") {
-        if (!isCid(route.at(2))) return source;
-        return apiUrlFor("/api/posts/" + route.at(2));
+        if (!isCid(route.at(2)) || gateway->boardsFor(board).isEmpty())
+            return source;
+        return gateway->urlFor("thread", route.at(2), board);
     }
-    // /all is 5chan's combined directory feed, not a single community.
-    // The 5archive list endpoint supports a global query with no community
-    // argument, so reuse the same bounded HTTPS indexer request.
-    const bool allBoards = board == QLatin1String("all");
-    if (!allBoards && addressFor(board).isEmpty()) return source;
-
-    // The ordinary board page discovers up to 15 current threads. Catalog
-    // offers up to 100. The archive can contain more than the live board.
     const bool catalog = route.size() >= 2 && route.at(1) == "catalog";
-    int page = 1;
-    if (route.size() >= 2 && !catalog) {
-        bool ok = false;
-        page = route.at(1).toInt(&ok);
-        if (!ok || page < 1 || page > 100) return source;
-    }
-    QUrl url = apiUrlFor("/api/posts");
-    QUrlQuery query;
-    if (!allBoards)
-        query.addQueryItem("community", addressFor(board));
-    query.addQueryItem("sort", "new");
-    query.addQueryItem("time", "all");
-    query.addQueryItem("limit", "100");
-    query.addQueryItem("page", QString::number(page));
-    url.setQuery(query);
-    return url;
+    if (board == QLatin1String("all"))
+        return gateway->urlFor("all", QString(), QString(), catalog);
+    if (gateway->boardsFor(board).isEmpty())
+        return source;
+    return gateway->urlFor("board", board, QString(), catalog);
 }
 
 void Parser5chan::parseMedia(const QJsonObject &post) {
@@ -228,15 +122,20 @@ ParsingStatus Parser5chan::parseHTML(QString json) {
         return status;
     }
     const QJsonObject root = doc.object();
+    // Reject stale archive/indexer data: only the live P2P gateway is accepted.
+    if (root.value("source").toString() != QLatin1String("bitsocial-live")) {
+        status.hasErrors = true;
+        errorCode = 1;
+        return status;
+    }
     if (root.value("posts").isArray()) {
         status.isFrontpage = true;
         status.hasTitle = true;
         title = QString("5chan /%1/").arg(boardCode);
         int count = 0;
         const QJsonArray posts = root.value("posts").toArray();
-        // 5archive contains historical threads. Omit those it knows are
-        // archived. /all gets up to 100 across indexed directory boards,
-        // whereas an ordinary board opens up to 15 by default.
+        // Each entry comes from a current signed Bitsocial community record.
+        // /all combines live boards; individual board views open 15 threads.
         for (const QJsonValue &value : posts) {
             const QJsonObject post = value.toObject();
             const QString cid = post.value("cid").toString();
@@ -250,7 +149,7 @@ ParsingStatus Parser5chan::parseHTML(QString json) {
                 // Use the actual .bso address so board-directory rotations
                 // cannot silently associate a CID with a different board.
                 threadBoard = post.value("community_address").toString().trimmed().toLower();
-                if (addressFor(threadBoard).isEmpty())
+                if (Live5chanGateway::instance()->boardsFor(threadBoard).isEmpty())
                     continue;
             }
             QUrl thread;

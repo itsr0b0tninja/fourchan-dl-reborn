@@ -188,7 +188,7 @@ jobs:
             'Extract this ZIP into a NEW folder; do not overwrite your original installation.' \
             'Launch 4chan-dl-reborn.exe. Use Check for Updates for future published versions.' \
             'The update service uses the GitHub repository itsr0b0tninja/fourchan-dl-reborn.' \
-            'Includes the maintained 4chan parser and the 5chan/5archive plugin.' \
+            'Includes the maintained 4chan parser and the live Bitsocial 5chan plugin.' \
             > portable/PORTABLE-NOTES.txt
           test ! -d portable/styles
           test -s portable/platforms/qwindows.dll

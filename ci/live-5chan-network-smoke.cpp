@@ -1,0 +1,110 @@
+#include <QCoreApplication>
+#include <QDebug>
+#include <QEventLoop>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QTimer>
+#include <QUrlQuery>
+#include "../plugins/parser5chan/parser5chan.h"
+
+static QJsonObject liveGet(QNetworkAccessManager &network, const QUrl &url,
+                           int timeoutMs, bool *ok) {
+    *ok=false;
+    QNetworkReply *reply=network.get(QNetworkRequest(url));
+    QEventLoop loop;
+    QTimer timeout;
+    timeout.setSingleShot(true);
+    QObject::connect(&timeout,&QTimer::timeout,&loop,&QEventLoop::quit);
+    QObject::connect(reply,&QNetworkReply::finished,&loop,&QEventLoop::quit);
+    timeout.start(timeoutMs);
+    loop.exec();
+    if (!reply->isFinished()) {
+        qWarning() << "LIVE TIMEOUT:" << url;
+        reply->abort();
+        reply->deleteLater();
+        return QJsonObject();
+    }
+    const int code=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const QByteArray data=reply->readAll();
+    const QString error=reply->errorString();
+    reply->deleteLater();
+    const QJsonDocument parsed=QJsonDocument::fromJson(data);
+    *ok=code==200 && parsed.isObject() &&
+            parsed.object().value("source").toString()=="bitsocial-live";
+    if (!*ok) qWarning() << "LIVE RESPONSE INVALID" << code << error << data.left(220);
+    return parsed.object();
+}
+
+int main(int argc,char **argv) {
+    QCoreApplication app(argc,argv);
+    QNetworkAccessManager network;
+    Parser5chan parser;
+    bool ok=false;
+
+    const QUrl board("https://5chan.app/#/b");
+    parser.setURL(board);
+    const QUrl boardEndpoint=parser.alterUrl(board);
+    if (boardEndpoint.host()!="127.0.0.1") {
+        qCritical() << "5chan DLL not using live local gateway";return 1;
+    }
+    const QJsonObject listing=liveGet(network,boardEndpoint,95000,&ok);
+    const QJsonArray posts=listing.value("posts").toArray();
+    if (!ok || posts.isEmpty()) { qCritical() << "LIVE /b/ returned no P2P posts";return 2; }
+    qInfo() << "LIVE /b/ posts" << posts.size() << "first CID"
+            << posts.first().toObject().value("cid").toString();
+    const ParsingStatus boardStatus=parser.parseHTML(QString::fromUtf8(
+            QJsonDocument(listing).toJson()));
+    if (!boardStatus.isFrontpage || parser.getUrlList().isEmpty()) {
+        qCritical() << "LIVE /b/ was not parsed into thread tabs";return 3;
+    }
+
+    QUrl mediaThread;
+    for (const QJsonValue &value : posts) {
+        const QJsonObject entry=value.toObject();
+        const QString cid=entry.value("cid").toString();
+        if (entry.value("link").toString().isEmpty()) continue;
+        mediaThread=QUrl("https://5chan.app/#/b/thread/"+cid);
+        break;
+    }
+    if (mediaThread.isEmpty()) mediaThread=parser.getUrlList().first();
+    parser.setURL(mediaThread);
+    const QJsonObject details=liveGet(network,parser.alterUrl(mediaThread),110000,&ok);
+    if (!ok || details.value("post").toObject().isEmpty()) {
+        qCritical() << "LIVE thread retrieval failed";return 4;
+    }
+    const ParsingStatus threadStatus=parser.parseHTML(QString::fromUtf8(
+            QJsonDocument(details).toJson()));
+    if (threadStatus.hasErrors || !threadStatus.hasImages ||
+            parser.getImageList().isEmpty()) {
+        qCritical() << "LIVE thread did not parse real media";return 5;
+    }
+    qInfo() << "LIVE thread" << details.value("post").toObject().value("cid").toString()
+            << "media attachments" << parser.getImageList().size()
+            << "replies" << details.value("replies").toArray().size();
+
+    const QUrl allRoute("https://5chan.app/#/all");
+    parser.setURL(allRoute);
+    QUrl allEndpoint=parser.alterUrl(allRoute);
+    QUrlQuery query(allEndpoint);
+    query.addQueryItem("boards","b,g");
+    allEndpoint.setQuery(query);
+    const QJsonObject combined=liveGet(network,allEndpoint,115000,&ok);
+    if (!ok || combined.value("posts").toArray().isEmpty() ||
+            combined.value("boards_checked").toInt()<1) {
+        qCritical() << "LIVE /all/ combined feed failed";return 6;
+    }
+    const ParsingStatus allStatus=parser.parseHTML(QString::fromUtf8(
+            QJsonDocument(combined).toJson()));
+    if (!allStatus.isFrontpage || parser.getUrlList().isEmpty()) {
+        qCritical() << "LIVE /all/ did not produce thread tabs";return 7;
+    }
+    qInfo() << "LIVE /all/ proved with"
+            << combined.value("boards_checked").toInt()
+            << "boards, discovered" << parser.getUrlList().size() << "thread tabs";
+    qInfo() << "PASS LIVE BITSOCIAL BOARD + THREAD + ALL (NO ARCHIVE)";
+    return 0;
+}

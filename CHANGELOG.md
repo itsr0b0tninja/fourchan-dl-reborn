@@ -1,5 +1,13 @@
 # Changelog — 4chan Downloader Reborn
 
+## v1.2.3 — Replace archive with live Bitsocial data
+- Remove all 5archive requests. Read current 5chan community IPNS records and post/reply pages through the Bitsocial HTTP gateways.
+- Add a Qt-only loopback service inside the independently versioned 5chan parser DLL. No additional application, JavaScript runtime or background daemon is installed.
+- Live board view and live /all scanning draw from first-party 5chan directory public keys. /all merges the live listings of the directory boards, while individual thread tabs retrieve replies from P2P page CIDs.
+- Retry alternative Bitsocial gateways and reject raw archive data and removed/deleted posts.
+- Read-only network access: a gateway's IPNS TTL can introduce seconds of delay compared with a direct P2P browser; this is not an archive index.
+- Add parser regression coverage for live routes, first-party board keys and signed raw comment parsing.
+
 ## v1.2.2 — 5chan /all combined board feed
 - Support `https://5chan.app/#/all` and `#/all/catalog` using a single global 5archive API listing.
 - Discover up to 100 recent, non-archived threads from the global feed and create individual download tabs for each thread, using its actual .bso community address instead of incorrectly treating `all` as a board.

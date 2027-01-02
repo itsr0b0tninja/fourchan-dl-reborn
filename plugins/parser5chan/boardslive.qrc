@@ -1,0 +1,5 @@
+<RCC>
+ <qresource prefix="/fivechan">
+  <file>boards-live.json</file>
+ </qresource>
+</RCC>

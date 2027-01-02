@@ -1,6 +1,7 @@
 ﻿#include "downloadmanager.h"
 #include "fourchanrequestheaders.h"
 #include "retryafterpolicy.h"
+#include "live5chanservicepolicy.h"
 
 #define MAX_CONCURRENT_DOWNLOADS_PER_NAM 5
 
@@ -357,7 +358,8 @@ void DownloadManager::startRequest(qint64 uid) {
         }
         dr->setProcessing(true);
         sup = new SupervisedNetworkReply();
-        sup->setTimeouts(initialTimeout, runningTimeout);
+        sup->setTimeouts(Live5chanServicePolicy::initialTimeoutMs(
+                             dr->url(), initialTimeout), runningTimeout);
         connect(sup, SIGNAL(timeout(qint64)), this, SLOT(downloadTimeout(qint64)));
 
         req = QNetworkRequest(dr->url());

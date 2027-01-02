@@ -4,6 +4,7 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include "parser5chan.h"
+#include "live5chan_gateway.h"
 
 static bool check(bool condition, const char *message) {
     if (!condition) qCritical() << "FAIL" << message;
@@ -22,13 +23,14 @@ int main(int argc, char **argv) {
     const QUrl board("https://5chan.app/#/b");
     parser.setURL(board);
     const QUrl api = parser.alterUrl(board);
-    if (!check(api.host() == "api.5archive.org" &&
-               api.path() == "/api/posts" && api.toString().contains("random-nsfw.bso"),
-               "board maps to 5archive JSON API")) return 1;
+    if (!check(api.host() == "127.0.0.1" && api.port() > 0 &&
+               api.path().endsWith("/board") && api.toString().contains("code=b"),
+               "board maps to local live Bitsocial gateway")) return 1;
     const QUrl thread("https://5chan.app/#/b/thread/" + cid);
-    if (!check(parser.alterUrl(thread).toString() ==
-                   "https://api.5archive.org/api/posts/" + cid,
-               "thread maps to CID endpoint")) return 2;
+    if (!check(parser.alterUrl(thread).host() == "127.0.0.1" &&
+               parser.alterUrl(thread).path().endsWith("/thread") &&
+               parser.alterUrl(thread).toString().contains(cid),
+               "thread maps to live CID request")) return 2;
     QJsonArray posts;
     posts.append(post(cid));
     const QString oldCid = "QmQ5G3oPPaLZEEFCtt4z3E2x8h81e9DfKEsGjPZoxm1odM";
@@ -37,6 +39,7 @@ int main(int argc, char **argv) {
     posts.append(archived);
     QJsonObject listing;
     listing.insert("posts", posts);
+    listing.insert("source", "bitsocial-live");
     parser.setURL(board);
     ParsingStatus st = parser.parseHTML(QString::fromUtf8(QJsonDocument(listing).toJson()));
     if (!check(st.isFrontpage && parser.getUrlList().count() == 1 &&
@@ -48,6 +51,7 @@ int main(int argc, char **argv) {
     threadJson.insert("post", post(cid, "https://media.example.org/image/post.jpg"));
     QJsonArray replies; replies.append(reply);
     threadJson.insert("replies", replies);
+    threadJson.insert("source", "bitsocial-live");
     parser.setURL(thread);
     st = parser.parseHTML(QString::fromUtf8(QJsonDocument(threadJson).toJson()));
     if (!check(st.hasImages && parser.getImageList().count() == 2 &&
@@ -60,14 +64,12 @@ int main(int argc, char **argv) {
     threadJson.insert("replies", blocked);
     parser.parseHTML(QString::fromUtf8(QJsonDocument(threadJson).toJson()));
     if (!check(parser.getImageList().size() == 1, "never fetch a local media URL")) return 6;
-    // /all maps to an unfiltered, bounded global 5archive query.
+    // /all scans first-party community keys, not a third-party archive.
     const QUrl all("https://5chan.app/#/all");
     parser.setURL(all);
     const QUrl globalApi = parser.alterUrl(all);
-    if (!check(globalApi.host() == "api.5archive.org" &&
-               globalApi.path() == "/api/posts" &&
-               !globalApi.toString().contains("community=") &&
-               globalApi.toString().contains("limit=100"), "global all feed request"))
+    if (!check(globalApi.host() == "127.0.0.1" &&
+               globalApi.path().endsWith("/all"), "global all feed request"))
         return 7;
 
     QJsonObject bPost = post(cid, "https://media.example.org/image/post.jpg");
@@ -86,6 +88,7 @@ int main(int argc, char **argv) {
     globalPosts.append(deleted);
     QJsonObject globalListing;
     globalListing.insert("posts", globalPosts);
+    globalListing.insert("source", "bitsocial-live");
     st = parser.parseHTML(QString::fromUtf8(QJsonDocument(globalListing).toJson()));
     if (!check(st.isFrontpage && parser.getUrlList().size() == 2 &&
                parser.getUrlList()[0].toString() ==
@@ -95,17 +98,40 @@ int main(int argc, char **argv) {
                "global feed preserves each thread's real board and excludes invalid/deleted"))
         return 8;
     parser.setURL(parser.getUrlList()[0]);
-    if (!check(parser.alterUrl(parser.getUrlList()[0]).toString() ==
-               "https://api.5archive.org/api/posts/" + cid, "global thread resolves by CID"))
+    if (!check(parser.alterUrl(parser.getUrlList()[0]).host() == "127.0.0.1" &&
+               parser.alterUrl(parser.getUrlList()[0]).toString().contains(cid),
+               "global thread resolves by live CID"))
         return 9;
 
     const QUrl catalog("https://5chan.app/#/all/catalog");
     parser.setURL(catalog);
-    if (!check(parser.alterUrl(catalog).host() == "api.5archive.org" &&
-               parser.alterUrl(catalog).toString().contains("limit=100"),
+    if (!check(parser.alterUrl(catalog).host() == "127.0.0.1" &&
+               parser.alterUrl(catalog).toString().contains("catalog=1"),
                "global catalog route"))
         return 10;
 
-    qInfo() << "PASS 5chan board, global /all feed, thread routes, media and CID guards";
+    // Live gateway must refuse the old archive schema.
+    QJsonObject archiveFixture=listing;
+    archiveFixture.remove("source");
+    st=parser.parseHTML(QString::fromUtf8(QJsonDocument(archiveFixture).toJson()));
+    if (!check(st.hasErrors, "archive data is not accepted by live parser")) return 11;
+    if (!check(Live5chanGateway::instance()->boardCodes().size() >= 70,
+               "first-party directory map covers /all")) return 12;
+
+    QJsonObject signedPost;
+    signedPost.insert("title", "Example live post");
+    signedPost.insert("link", "https://images.example.org/photo.jpg");
+    signedPost.insert("timestamp", 1798901500);
+    QJsonObject update;
+    update.insert("cid", cid);
+    QJsonObject wrapped;
+    wrapped.insert("comment", signedPost);
+    wrapped.insert("commentUpdate", update);
+    const QJsonObject normalized=FivechanLive::normalizePost(wrapped,"random-nsfw.bso");
+    if (!check(normalized.value("cid").toString()==cid &&
+               normalized.value("link").toString().endsWith("photo.jpg"),
+               "live signed record maps to downloader media")) return 13;
+
+    qInfo() << "PASS 5chan live board, /all, CID, media, source guards";
     return 0;
 }
