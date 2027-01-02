@@ -1,5 +1,12 @@
 # Changelog — 4chan Downloader Reborn
 
+## v1.2.5 — 5chan scanner lifetime and cancellation safety
+- Guard every 5chan thread-retrieval callback with QPointer; cancelled/closed scans must never dereference destroyed Qt objects.
+- Bind gateway requests to their scanner or socket lifetime and abort in-flight requests when the owner disappears.
+- Bound the plugin's concurrent live IPNS/IPFS fetches to six while retaining Reborn's existing attachment download-manager limits.
+- Keep /all first-page behaviour, short board folder names, built-in rescans, 4chan parser and existing UI unchanged.
+- Add cancellation/concurrency regression coverage; Windows crash access violation in Qt5Core was reported but its original stack is unknown.
+
 ## v1.2.4 — 5chan parser parity with Reborn
 - Match the existing 4chan parser workflow: discover only the first page (up to 15 thread URLs) for a live 5chan board or /all. No historical pagination, no 100-thread default.
 - Preserve the board-overview tab when its built-in Rescan Thread option is enabled, so Reborn's configured 30/60-second timer discovers newly listed threads. Leave existing 4chan overview settings unchanged.

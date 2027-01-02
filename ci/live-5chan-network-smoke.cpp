@@ -57,6 +57,48 @@ int main(int argc,char **argv) {
     if (!ok || posts.isEmpty()) { qCritical() << "LIVE /b/ returned no P2P posts";return 2; }
     qInfo() << "LIVE /b/ posts" << posts.size() << "first CID"
             << posts.first().toObject().value("cid").toString();
+
+    // Reproduce closing thread/overview tabs during active gateway work.
+    // The sockets must cancel their scans without leaving a live callback
+    // pointing at a destroyed LiveThreadScan/LiveAllScan QObject.
+    {
+        QList<QNetworkReply*> cancelled;
+        const QString cid=posts.first().toObject().value("cid").toString();
+        const QUrl threadRoute("https://5chan.app/#/b/thread/"+cid);
+        for (int i=0; i<18; ++i) {
+            QUrl endpoint;
+            if (i%3==0) {
+                parser.setURL(QUrl("https://5chan.app/#/all"));
+                endpoint=parser.alterUrl(QUrl("https://5chan.app/#/all"));
+                QUrlQuery q(endpoint);
+                q.addQueryItem("boards","b,g");
+                endpoint.setQuery(q);
+            } else {
+                parser.setURL(threadRoute);
+                endpoint=parser.alterUrl(threadRoute);
+            }
+            cancelled << network.get(QNetworkRequest(endpoint));
+        }
+        QEventLoop pause;
+        QTimer::singleShot(350,&pause,&QEventLoop::quit);
+        pause.exec();
+        if (Live5chanGateway::instance()->activeRequests()>6) {
+            qCritical() << "5chan gateway exceeded its six-request cap";
+            return 9;
+        }
+        for (QNetworkReply *reply : cancelled) {
+            if (reply->isRunning()) reply->abort();
+            reply->deleteLater();
+        }
+        QEventLoop cancellationDrain;
+        QTimer::singleShot(1800,&cancellationDrain,&QEventLoop::quit);
+        cancellationDrain.exec();
+        if (Live5chanGateway::instance()->activeRequests()>6) {
+            qCritical() << "5chan cancelled requests exceeded network cap";
+            return 10;
+        }
+        qInfo() << "PASS cancelled 18 concurrent 5chan scans";
+    }
     const ParsingStatus boardStatus=parser.parseHTML(QString::fromUtf8(
             QJsonDocument(listing).toJson()));
     if (!boardStatus.isFrontpage || parser.getUrlList().isEmpty()) {

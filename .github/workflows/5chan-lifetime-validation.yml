@@ -1,0 +1,63 @@
+name: 5chan scanner lifetime validation (no release)
+on:
+  push:
+    branches: [fix-5chan-125-lifetime]
+permissions:
+  contents: read
+jobs:
+  windows-lifetime:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-make
+            mingw-w64-ucrt-x86_64-qt5-base
+            mingw-w64-ucrt-x86_64-qt5-tools
+            mingw-w64-ucrt-x86_64-qt5-svg
+            mingw-w64-ucrt-x86_64-qt5-imageformats
+            mingw-w64-ucrt-x86_64-openssl
+      - name: Compile Reborn and both parsers with tests
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          mkdir -p portable
+          pushd gui
+          qmake-qt5 gui.pro
+          mingw32-make -j2
+          popd
+          pushd plugins/parser4chan
+          qmake-qt5 parser4chan.pro
+          mingw32-make -j2
+          popd
+          pushd plugins/parser5chan
+          qmake-qt5 parser5chan.pro
+          mingw32-make -j2
+          popd
+          pushd ci
+          qmake-qt5 parser-domain-smoke.pro
+          mingw32-make -j2
+          qmake-qt5 parser5chan-smoke.pro
+          mingw32-make -j2
+          qmake-qt5 live-5chan-network-smoke.pro
+          mingw32-make -j2
+          popd
+          test -s 4chan-dl-reborn.exe
+          test -s plugins/parser4chan.dll
+          test -s plugins/parser5chan.dll
+      - name: Offline regression checks
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          portable/parser-domain-smoke.exe
+          portable/parser5chan-smoke.exe
+      - name: Real live 5chan cancellation stress, thread media and combined board
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          portable/live-5chan-network-smoke.exe
