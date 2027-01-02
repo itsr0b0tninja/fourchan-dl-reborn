@@ -14,6 +14,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Probe gateway live board, thread, and pagination JSON
+        shell: pwsh
+        run: node ci/liveprobe/rawprobe.mjs
       - name: Install live protocol client
         shell: pwsh
         run: npm install --prefix ci/liveprobe --no-save --no-package-lock --omit=dev @pkcprotocol/pkc-js@0.0.200
@@ -26,16 +29,3 @@ jobs:
           $files = Get-ChildItem ci/liveprobe/node_modules -Recurse -File
           Write-Host "Installed dependency file count: $($files.Count)"
           Write-Host "Installed dependency bytes: $(($files | Measure-Object Length -Sum).Sum)"
-      - uses: oven-sh/setup-bun@v2
-      - name: Compile standalone live-client EXE for portable distribution
-        shell: pwsh
-        run: |
-          bun --version
-          bun build ci/liveprobe/probe.mjs --compile --outfile ci/liveprobe/liveprobe.exe
-          if ($LASTEXITCODE -ne 0) { throw "Bun compile failed" }
-          Write-Host "Live helper compiled bytes: $((Get-Item ci/liveprobe/liveprobe.exe).Length)"
-      - name: Verify standalone binary really reaches live network
-        shell: pwsh
-        run: |
-          & ci/liveprobe/liveprobe.exe
-          if ($LASTEXITCODE -ne 0) { throw "Standalone live client failed" }
