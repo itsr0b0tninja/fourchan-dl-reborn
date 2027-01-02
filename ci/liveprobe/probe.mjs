@@ -27,8 +27,17 @@ try {
   const pages = community.posts;
   let page = pages?.pages?.new;
   if (!page && pages?.pageCids?.new) page = await timeout(pages.getPage({cid:pages.pageCids.new}),30000,'getPage(new)');
+  if (!page) page = pages?.pages?.active;
+  if (!page && pages?.pageCids?.active) page = await timeout(pages.getPage({cid:pages.pageCids.active}),30000,'getPage(active)');
   if (!page) page = pages?.pages?.hot;
   const comments = page?.comments??[];
+  console.log('Live page info',JSON.stringify({sorts:Object.keys(pages?.pages??{}),pageKeys:Object.keys(page??{}),commentKeys:Object.keys(comments[0]??{})}));
+  const directGatewayUrl = 'https://ipfsgateway.xyz/ipns/' + publicKey;
+  try {
+    const raw=await timeout(fetch(directGatewayUrl, {signal:AbortSignal.timeout(12000)}),13500,'direct gateway');
+    const data=await timeout(raw.text(),13500,'direct gateway body');
+    console.log('Direct public IPNS gateway',JSON.stringify({status:raw.status,type:raw.headers.get('content-type'),length:data.length,preview:data.slice(0,180)}));
+  } catch(e) { console.log('Direct gateway unavailable',e.message); }
   console.log('Live board page',JSON.stringify({count:comments.length,firstCids:comments.slice(0,4).map(c=>c.cid),nextCid:page?.nextCid}));
   if (!comments.length) throw new Error('live board returned zero visible posts; cannot prove feed');
   const comment=await timeout(pkc.getComment({cid:comments[0].cid}),45000,'getComment');
