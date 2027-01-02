@@ -1,0 +1,63 @@
+name: Validate 5chan CID and repeated rescan (no release)
+on:
+  push:
+    branches: [fix-5chan-cid-126]
+permissions:
+  contents: read
+jobs:
+  windows-parser:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-make
+            mingw-w64-ucrt-x86_64-qt5-base
+            mingw-w64-ucrt-x86_64-qt5-tools
+            mingw-w64-ucrt-x86_64-qt5-svg
+            mingw-w64-ucrt-x86_64-qt5-imageformats
+            mingw-w64-ucrt-x86_64-openssl
+      - name: Build Reborn host, parsers and smoke tests
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          mkdir -p portable
+          pushd gui
+          qmake-qt5 gui.pro
+          mingw32-make -j2
+          popd
+          pushd plugins/parser4chan
+          qmake-qt5 parser4chan.pro
+          mingw32-make -j2
+          popd
+          pushd plugins/parser5chan
+          qmake-qt5 parser5chan.pro 'QMAKE_CXXFLAGS+=-g'
+          mingw32-make -j2
+          popd
+          pushd ci
+          qmake-qt5 parser-domain-smoke.pro
+          mingw32-make -j2
+          qmake-qt5 parser5chan-smoke.pro
+          mingw32-make -j2
+          qmake-qt5 live-5chan-network-smoke.pro
+          mingw32-make -j2
+          popd
+          test -s 4chan-dl-reborn.exe
+          test -s plugins/parser4chan.dll
+          test -s plugins/parser5chan.dll
+      - name: Validate CID edge cases and 5000 repeated /all parses
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          portable/parser-domain-smoke.exe
+          portable/parser5chan-smoke.exe
+      - name: Live 5chan board, thread, cancellation and successive /all rescans
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          portable/live-5chan-network-smoke.exe

@@ -154,6 +154,24 @@ int main(int argc,char **argv) {
             return 8;
         }
     }
+    // Exercise the same endpoint repeatedly, as the user's configured
+    // 30/60-second board-overview timer does. Never enumerate older pages.
+    for (int iteration=0;iteration<3;++iteration) {
+        bool scanOk=false;
+        const QJsonObject rescanned=liveGet(network,allEndpoint,115000,&scanOk);
+        if (!scanOk || !rescanned.value("posts").isArray()) {
+            qCritical() << "LIVE /all/ rescan failed iteration" << iteration;
+            return 11;
+        }
+        parser.setURL(allRoute);
+        const ParsingStatus status=parser.parseHTML(QString::fromUtf8(
+                QJsonDocument(rescanned).toJson()));
+        if (!status.isFrontpage || parser.getUrlList().size()>15) {
+            qCritical() << "LIVE /all/ duplicate rescan produced invalid thread list";
+            return 12;
+        }
+    }
+    qInfo() << "PASS three successive live /all rescans";
     qInfo() << "LIVE /all/ proved with"
             << combined.value("boards_checked").toInt()
             << "boards, discovered" << parser.getUrlList().size() << "thread tabs";
