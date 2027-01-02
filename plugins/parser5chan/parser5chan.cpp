@@ -168,7 +168,11 @@ QUrl Parser5chan::alterUrl(QUrl source) {
         if (!isCid(route.at(2))) return source;
         return apiUrlFor("/api/posts/" + route.at(2));
     }
-    if (addressFor(board).isEmpty()) return source;
+    // /all is 5chan's combined directory feed, not a single community.
+    // The 5archive list endpoint supports a global query with no community
+    // argument, so reuse the same bounded HTTPS indexer request.
+    const bool allBoards = board == QLatin1String("all");
+    if (!allBoards && addressFor(board).isEmpty()) return source;
 
     // The ordinary board page discovers up to 15 current threads. Catalog
     // offers up to 100. The archive can contain more than the live board.
@@ -181,7 +185,8 @@ QUrl Parser5chan::alterUrl(QUrl source) {
     }
     QUrl url = apiUrlFor("/api/posts");
     QUrlQuery query;
-    query.addQueryItem("community", addressFor(board));
+    if (!allBoards)
+        query.addQueryItem("community", addressFor(board));
     query.addQueryItem("sort", "new");
     query.addQueryItem("time", "all");
     query.addQueryItem("limit", "100");
@@ -230,7 +235,8 @@ ParsingStatus Parser5chan::parseHTML(QString json) {
         int count = 0;
         const QJsonArray posts = root.value("posts").toArray();
         // 5archive contains historical threads. Omit those it knows are
-        // archived, and only open the newest 15 live entries by default.
+        // archived. /all gets up to 100 across indexed directory boards,
+        // whereas an ordinary board opens up to 15 by default.
         for (const QJsonValue &value : posts) {
             const QJsonObject post = value.toObject();
             const QString cid = post.value("cid").toString();
@@ -238,13 +244,23 @@ ParsingStatus Parser5chan::parseHTML(QString json) {
                     post.value("removed").toInt() || post.value("deleted").toInt() ||
                     post.value("takedown").toInt() || post.value("depth").toInt())
                 continue;
+            QString threadBoard = boardCode;
+            if (boardCode == QLatin1String("all")) {
+                // A global result belongs to a real community, not /all/.
+                // Use the actual .bso address so board-directory rotations
+                // cannot silently associate a CID with a different board.
+                threadBoard = post.value("community_address").toString().trimmed().toLower();
+                if (addressFor(threadBoard).isEmpty())
+                    continue;
+            }
             QUrl thread;
             thread.setScheme("https");
             thread.setHost("5chan.app");
             thread.setPath("/");
-            thread.setFragment(QString("/%1/thread/%2").arg(boardCode, cid));
+            thread.setFragment(QString("/%1/thread/%2").arg(threadBoard, cid));
             threads << thread;
-            if (++count >= (catalogMode ? 100 : 15)) break;
+            if (++count >= (catalogMode || boardCode == QLatin1String("all") ? 100 : 15))
+                break;
         }
         return status;
     }

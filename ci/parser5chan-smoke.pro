@@ -6,6 +6,6 @@ TARGET = parser5chan-smoke
 DESTDIR = ../portable
 TEMPLATE = app
 INCLUDEPATH += ../plugins/parser5chan ../gui
-DEFINES += _LIB_VERSION="\\\"1.2.0\\\""
+DEFINES += _LIB_VERSION="\\\"1.2.2\\\""
 SOURCES += parser5chan-smoke.cpp ../plugins/parser5chan/parser5chan.cpp
 HEADERS += ../plugins/parser5chan/parser5chan.h

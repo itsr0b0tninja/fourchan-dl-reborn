@@ -60,6 +60,52 @@ int main(int argc, char **argv) {
     threadJson.insert("replies", blocked);
     parser.parseHTML(QString::fromUtf8(QJsonDocument(threadJson).toJson()));
     if (!check(parser.getImageList().size() == 1, "never fetch a local media URL")) return 6;
-    qInfo() << "PASS 5chan board, thread, media, CID and local-host guards";
+    // /all maps to an unfiltered, bounded global 5archive query.
+    const QUrl all("https://5chan.app/#/all");
+    parser.setURL(all);
+    const QUrl globalApi = parser.alterUrl(all);
+    if (!check(globalApi.host() == "api.5archive.org" &&
+               globalApi.path() == "/api/posts" &&
+               !globalApi.toString().contains("community=") &&
+               globalApi.toString().contains("limit=100"), "global all feed request"))
+        return 7;
+
+    QJsonObject bPost = post(cid, "https://media.example.org/image/post.jpg");
+    bPost.insert("community_address", "random-nsfw.bso");
+    QJsonObject gPost = post(oldCid, "https://media.example.org/image/other.png");
+    gPost.insert("community_address", "technology-posting.bso");
+    QJsonObject skipped = post("QmepMLpRDtsqEgUYLmcNDVvi7BF6uch5JJCbmmuK1yGntf");
+    skipped.insert("community_address", "not-a-board");
+    QJsonObject deleted = post("QmRmqEfyahetTjj1NPjagzdkFeMQVhPfwXjEBZaNxyMuEV");
+    deleted.insert("community_address", "random-nsfw.bso");
+    deleted.insert("deleted", 1);
+    QJsonArray globalPosts;
+    globalPosts.append(bPost);
+    globalPosts.append(gPost);
+    globalPosts.append(skipped);
+    globalPosts.append(deleted);
+    QJsonObject globalListing;
+    globalListing.insert("posts", globalPosts);
+    st = parser.parseHTML(QString::fromUtf8(QJsonDocument(globalListing).toJson()));
+    if (!check(st.isFrontpage && parser.getUrlList().size() == 2 &&
+               parser.getUrlList()[0].toString() ==
+                   "https://5chan.app/#/random-nsfw.bso/thread/" + cid &&
+               parser.getUrlList()[1].toString() ==
+                   "https://5chan.app/#/technology-posting.bso/thread/" + oldCid,
+               "global feed preserves each thread's real board and excludes invalid/deleted"))
+        return 8;
+    parser.setURL(parser.getUrlList()[0]);
+    if (!check(parser.alterUrl(parser.getUrlList()[0]).toString() ==
+               "https://api.5archive.org/api/posts/" + cid, "global thread resolves by CID"))
+        return 9;
+
+    const QUrl catalog("https://5chan.app/#/all/catalog");
+    parser.setURL(catalog);
+    if (!check(parser.alterUrl(catalog).host() == "api.5archive.org" &&
+               parser.alterUrl(catalog).toString().contains("limit=100"),
+               "global catalog route"))
+        return 10;
+
+    qInfo() << "PASS 5chan board, global /all feed, thread routes, media and CID guards";
     return 0;
 }

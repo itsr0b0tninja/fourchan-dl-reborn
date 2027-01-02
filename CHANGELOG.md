@@ -1,5 +1,12 @@
 # Changelog — 4chan Downloader Reborn
 
+## v1.2.2 — 5chan /all combined board feed
+- Support `https://5chan.app/#/all` and `#/all/catalog` using a single global 5archive API listing.
+- Discover up to 100 recent, non-archived threads from the global feed and create individual download tabs for each thread, using its actual .bso community address instead of incorrectly treating `all` as a board.
+- Keep existing per-board `#/b` discovery, duplicate handling and thread downloading unchanged.
+- Add offline Qt regression checks for global feed routing, multi-board thread identities, excluded posts, and direct thread resolution.
+- This is a read-only 5archive-backed approximation of 5chan's /all feed; it does not inherit Firefox's local SFW/NSFW or custom category filters, and may lag behind live P2P board content.
+
 ## v1.2.1 — Fix 5chan thread detection
 - Correct thread-tab identity for 5chan hash-based routes, so a /b/ board scan can open distinct 5chan thread IDs instead of treating every thread as already open.
 - Preserve the existing 4chan behaviour where #p1234 post anchors do not produce duplicate tabs.
