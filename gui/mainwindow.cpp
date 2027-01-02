@@ -5,6 +5,7 @@
 #include "apptheme.h"
 #include "overviewstatus.h"
 #include "overviewboard.h"
+#include "threadurlidentity.h"
 
 MainWindow::MainWindow(QWidget *parent) :
     QMainWindow(parent),
@@ -237,7 +238,7 @@ void MainWindow::createTab(QString s) {
         w->setAttribute(Qt::WA_DeleteOnClose, true);
     }
     else {
-        QLOG_INFO() << "MainWindow :: Prevented opening of thread" << sl.at(0) << "because it's already open.";
+        QLOG_DEBUG() << "MainWindow :: Prevented opening of thread" << sl.at(0) << "because it's already open.";
     }
 }
 
@@ -961,25 +962,17 @@ void MainWindow::debugButton() {
 }
 
 bool MainWindow::threadExists(QString url) {
-    bool ret;
-    int count;
-    QString widgetUri;
+    if (url.trimmed().isEmpty())
+        return false;
 
-    ret = false;
-    count = 0;
-
-    for (int i=0; i<ui->tabWidget->count(); i++) {
-        widgetUri = ((UIImageOverview*)ui->tabWidget->widget(i))->getURI();
-
-        if ( widgetUri.left(widgetUri.lastIndexOf("#")) == url.left(url.lastIndexOf("#"))) {
-            count++;
-        }
+    const QString requested = ThreadUrlIdentity::key(url);
+    for (int i = 0; i < ui->tabWidget->count(); ++i) {
+        const QString openUri = ((UIImageOverview*)ui->tabWidget->widget(i))->getURI();
+        if (!openUri.trimmed().isEmpty() &&
+                ThreadUrlIdentity::key(openUri) == requested)
+            return true;
     }
-
-    if (count > 0)
-        ret = true;
-
-    return ret;
+    return false;
 }
 
 void MainWindow::addToHistory(QString s, QString title="") {

@@ -1,5 +1,11 @@
 # Changelog — 4chan Downloader Reborn
 
+## v1.2.1 — Fix 5chan thread detection
+- Correct thread-tab identity for 5chan hash-based routes, so a /b/ board scan can open distinct 5chan thread IDs instead of treating every thread as already open.
+- Preserve the existing 4chan behaviour where #p1234 post anchors do not produce duplicate tabs.
+- Reduce duplicate-tab messages to debug level when a board is rescanned and an individual thread genuinely exists.
+- Add Windows regression checks for board/thread distinction, distinct CIDs and 4chan anchor compatibility.
+
 ## v1.2.0 — 5chan board and thread downloader
 - Add independently versioned `parser5chan.dll` with 5chan.app hash-route support. Its first backend is the public read-only 5archive JSON API, which does not require a separately installed Bitsocial node.
 - Board overview discovery for `https://5chan.app/#/b` and other mapped directory codes opens up to 15 recent, non-archived thread tabs; `#/b/catalog` opens up to 100. Thread tabs fetch original posts and replies by CID, and normal rescan controls can check for newly indexed attachments.

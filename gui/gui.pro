@@ -75,6 +75,7 @@ HEADERS  += mainwindow.h \
     legacyruntimecleanup.h \
     overviewstatus.h \
     overviewboard.h \
+    threadurlidentity.h \
     uipendingrequests.h \
     HtmlEntities.h
 
@@ -96,7 +97,7 @@ include(QsLog.pri)
 win32: RC_FILE = fourchan-dl-win.rc
 
 BUILDDATE = __DATE__
-VERSION = 1.2.0
+VERSION = 1.2.1
 DEFINES += BUILDDATE=$${BUILDDATE} PROGRAM_VERSION="\\\"$${VERSION}\\\"" __GUI__
 
 win32: LIBS += -lole32
