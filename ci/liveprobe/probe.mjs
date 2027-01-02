@@ -32,12 +32,17 @@ try {
   if (!page) page = pages?.pages?.hot;
   const comments = page?.comments??[];
   console.log('Live page info',JSON.stringify({sorts:Object.keys(pages?.pages??{}),pageKeys:Object.keys(page??{}),commentKeys:Object.keys(comments[0]??{})}));
-  const directGatewayUrl = 'https://ipfsgateway.xyz/ipns/' + publicKey;
-  try {
-    const raw=await timeout(fetch(directGatewayUrl, {signal:AbortSignal.timeout(12000)}),13500,'direct gateway');
-    const data=await timeout(raw.text(),13500,'direct gateway body');
-    console.log('Direct public IPNS gateway',JSON.stringify({status:raw.status,type:raw.headers.get('content-type'),length:data.length,preview:data.slice(0,180)}));
-  } catch(e) { console.log('Direct gateway unavailable',e.message); }
+  // Check whether plain Qt5 HTTPS can retrieve the same current record
+  // without using the PKC.js libp2p/client transport.
+  const gatewayHosts = ['https://ipfsgateway.xyz','https://gateway.routing.lol','https://gateway.routerofbitsocial.xyz'];
+  const rawAttempts = await Promise.all(gatewayHosts.map(async (base) => {
+    try {
+      const raw = await fetch(base + '/ipns/' + publicKey, {signal:AbortSignal.timeout(9000)});
+      const data = await raw.text();
+      return {base,status:raw.status,type:raw.headers.get('content-type'),length:data.length,first:data.slice(0,100)};
+    } catch(e) { return {base,error:e?.message}; }
+  }));
+  console.log('Direct IPNS gateway attempts',JSON.stringify(rawAttempts));
   console.log('Live board page',JSON.stringify({count:comments.length,firstCids:comments.slice(0,4).map(c=>c.cid),nextCid:page?.nextCid}));
   if (!comments.length) throw new Error('live board returned zero visible posts; cannot prove feed');
   const comment=await timeout(pkc.getComment({cid:comments[0].cid}),45000,'getComment');
