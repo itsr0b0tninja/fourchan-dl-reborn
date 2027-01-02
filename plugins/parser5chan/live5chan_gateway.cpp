@@ -378,6 +378,13 @@ void Live5chanGateway::fetchJson(const QString &relativePath,const Reply &callba
         QJsonParseError error;
         const QJsonDocument json=QJsonDocument::fromJson(data,&error);
         const bool valid=transport && error.error==QJsonParseError::NoError && json.isObject();
+        {
+            QFile d("live-5chan-diagnostics.txt");
+            if (d.open(QIODevice::WriteOnly|QIODevice::Append))
+                d.write("GATEWAY: "+relativePath.toUtf8()+" gw="+QByteArray::number(gatewayIndex)
+                        +" http="+QByteArray::number(code)+" networkError="+reply->errorString().toUtf8()
+                        +" bytes="+QByteArray::number(data.size())+" valid="+QByteArray(valid?"yes":"no")+"\n");
+        }
         reply->deleteLater();
         if (valid) callback(true,json.object(),QString());
         else if (gatewayIndex+1<gateways.size())

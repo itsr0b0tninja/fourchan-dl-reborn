@@ -1,4 +1,5 @@
 #include <QCoreApplication>
+#include <QFile>
 #include <QDebug>
 #include <QEventLoop>
 #include <QJsonArray>
@@ -53,6 +54,13 @@ int main(int argc,char **argv) {
     }
     const QJsonObject listing=liveGet(network,boardEndpoint,95000,&ok);
     const QJsonArray posts=listing.value("posts").toArray();
+    {
+        QFile d("live-5chan-diagnostics.txt");
+        if (d.open(QIODevice::WriteOnly|QIODevice::Append)) {
+            d.write("LOCAL BOARD: "+QJsonDocument(listing).toJson(QJsonDocument::Compact).left(1200)+"\n");
+            d.write("VALID: "+QByteArray(ok ? "yes" : "no")+" posts="+QByteArray::number(posts.size())+"\n");
+        }
+    }
     if (!ok || posts.isEmpty()) { qCritical() << "LIVE /b/ returned no P2P posts";return 2; }
     qInfo() << "LIVE /b/ posts" << posts.size() << "first CID"
             << posts.first().toObject().value("cid").toString();

@@ -47,4 +47,9 @@ jobs:
         shell: msys2 {0}
         run: |
           set -euo pipefail
+          set +e
           portable/live-5chan-network-smoke.exe
+          rc=$?
+          echo "---- LIVE GATEWAY DIAGNOSTICS ----"
+          if test -f live-5chan-diagnostics.txt; then cat live-5chan-diagnostics.txt; fi
+          exit "$rc"
