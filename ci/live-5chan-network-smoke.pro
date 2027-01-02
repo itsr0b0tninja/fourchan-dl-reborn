@@ -5,7 +5,7 @@ CONFIG += console c++11
 CONFIG -= app_bundle
 TARGET = live-5chan-network-smoke
 DESTDIR = ../portable
-DEFINES += _LIB_VERSION="\\\"1.2.4\\\""
+DEFINES += _LIB_VERSION="\\\"1.2.5\\\""
 INCLUDEPATH += ../gui ../plugins/parser5chan
 SOURCES += live-5chan-network-smoke.cpp \
            ../plugins/parser5chan/parser5chan.cpp \

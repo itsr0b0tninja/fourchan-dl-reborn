@@ -232,6 +232,9 @@ void MainWindow::createTab(QString s) {
     sl = s.split(";;");
 
     if (!threadExists(sl.at(0))) {
+        if (QUrl(sl.at(0)).host().compare(QStringLiteral("5chan.app"),
+                                           Qt::CaseInsensitive) == 0)
+            QLOG_INFO() << "MainWindow :: Starting new 5chan thread" << sl.at(0);
         index = addTab();
         w = ((UIImageOverview*)ui->tabWidget->widget(index));
         w->setValues(s);

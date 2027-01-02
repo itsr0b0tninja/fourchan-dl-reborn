@@ -116,6 +116,11 @@ public:
             if (available.contains(code) && !codes.contains(code)) codes.append(code);
     }
     void start() {
+        if (client) QObject::connect(client.data(), &QTcpSocket::disconnected,
+                                     this, [this]() {
+            ended=true;
+            deleteLater();
+        });
         // Do not run an old /all scan across multiple normal rescan ticks.
         QTimer::singleShot(25000,this,[this]() { finish(); });
         launch();
@@ -135,7 +140,8 @@ private:
         const FivechanLive::Board board=options.at(candidateIndex);
         if (!validKey(board.publicKey)) { fetchCandidate(code,candidateIndex+1); return; }
         const QPointer<LiveAllScan> guard(this);
-        gateway->fetchJson("/ipns/"+board.publicKey,[guard,code,candidateIndex,board](bool ok,const QJsonObject &json,const QString &) {
+        gateway->fetchJson("/ipns/"+board.publicKey,this,
+                [guard,code,candidateIndex,board](bool ok,const QJsonObject &json,const QString &) {
             if (!guard || guard->ended) return;
             LiveAllScan *self=guard.data();
             if (!ok || !json.value("posts").isObject()) {
@@ -191,13 +197,21 @@ public:
         : QObject(gateway), gateway(gateway),client(socket),board(board),cid(cid),
           pagesRead(0),replyPagesRead(0),finished(false) {}
     void start() {
+        if (client) QObject::connect(client.data(), &QTcpSocket::disconnected,
+                                     this, [this]() {
+            finished=true;
+            deleteLater();
+        });
         const QVector<FivechanLive::Board> matching=gateway->boardsFor(board);
         if (matching.isEmpty() || !validKey(matching.first().publicKey)) { fail(404,"Unknown 5chan board"); return; }
         address=matching.first().address;
-        gateway->fetchJson("/ipns/"+matching.first().publicKey,[this](bool ok,const QJsonObject &json,const QString &error) {
-            if (!ok) { fail(503,error); return; }
-            address=boardAddress(json,address);
-            scanPosts(FivechanLive::firstPostPage(json));
+        const QPointer<LiveThreadScan> guard(this);
+        gateway->fetchJson("/ipns/"+matching.first().publicKey,this,
+                [guard](bool ok,const QJsonObject &json,const QString &error) {
+            if (!guard || guard->finished) return;
+            if (!ok) { guard->fail(503,error); return; }
+            guard->address=boardAddress(json,guard->address);
+            guard->scanPosts(FivechanLive::firstPostPage(json));
         });
     }
 private:
@@ -218,9 +232,12 @@ private:
         }
         const QString next=replyNextCid(page);
         if (next.isEmpty()) { fail(404,"Thread not found on live board"); return; }
-        gateway->fetchJson("/ipfs/"+next,[this](bool ok,const QJsonObject &json,const QString &error) {
-            if (!ok) { fail(503,error); return; }
-            scanPosts(json);
+        const QPointer<LiveThreadScan> guard(this);
+        gateway->fetchJson("/ipfs/"+next,this,
+                [guard](bool ok,const QJsonObject &json,const QString &error) {
+            if (!guard || guard->finished) return;
+            if (!ok) { guard->fail(503,error); return; }
+            guard->scanPosts(json);
         });
     }
     void queuePages(const QJsonObject &pages) {
@@ -272,9 +289,12 @@ private:
             done();return;
         }
         const QString pageCid=remaining.dequeue();
-        gateway->fetchJson("/ipfs/"+pageCid,[this](bool ok,const QJsonObject &json,const QString &) {
-            if (ok) collectPage(json,0);
-            nextReplyPage();
+        const QPointer<LiveThreadScan> guard(this);
+        gateway->fetchJson("/ipfs/"+pageCid,this,
+                [guard](bool ok,const QJsonObject &json,const QString &) {
+            if (!guard || guard->finished) return;
+            if (ok) guard->collectPage(json,0);
+            guard->nextReplyPage();
         });
     }
     void done() {
@@ -310,7 +330,8 @@ Live5chanGateway *Live5chanGateway::instance() {
     return service;
 }
 Live5chanGateway::Live5chanGateway(QObject *parent)
-    : QObject(parent),network(this),token(QUuid::createUuid().toString(QUuid::WithoutBraces)) {
+    : QObject(parent),activeNetworkRequests(0),network(this),
+      token(QUuid::createUuid().toString(QUuid::WithoutBraces)) {
     QFile resource(":/fivechan/boards-live.json");
     if (resource.open(QIODevice::ReadOnly)) {
         const QJsonArray directories=QJsonDocument::fromJson(resource.readAll()).object()
@@ -366,17 +387,51 @@ QUrl Live5chanGateway::urlFor(const QString &kind,const QString &value,
     url.setQuery(query);
     return url;
 }
-void Live5chanGateway::fetchJson(const QString &relativePath,const Reply &callback,int gatewayIndex) {
-    if (gatewayIndex>=gateways.size()) { callback(false,QJsonObject(),"Live Bitsocial gateways unavailable"); return; }
+void Live5chanGateway::fetchJson(const QString &relativePath, QObject *owner,
+                                 const Reply &callback) {
+    if (!owner) return;
     if (!QRegExp("^/(ipns|ipfs)/[A-Za-z0-9]+$").exactMatch(relativePath)) {
-        callback(false,QJsonObject(),"Invalid Bitsocial content address");return;
+        callback(false,QJsonObject(),"Invalid Bitsocial content address");
+        return;
     }
-    QNetworkRequest req(QUrl(gateways.at(gatewayIndex)+relativePath));
+    NetworkJob job;
+    job.path=relativePath;
+    job.owner=owner;
+    job.callback=callback;
+    job.gatewayIndex=0;
+    pendingRequests.enqueue(job);
+    pumpRequests();
+}
+
+void Live5chanGateway::pumpRequests() {
+    // Bound the plugin's separate live connections; the application's normal
+    // download manager already limits actual attachment transfers.
+    static const int maxLiveRequests=6;
+    while (activeNetworkRequests<maxLiveRequests && !pendingRequests.isEmpty()) {
+        const NetworkJob job=pendingRequests.dequeue();
+        if (!job.owner) continue;
+        ++activeNetworkRequests;
+        startNetworkAttempt(job);
+    }
+}
+
+void Live5chanGateway::networkJobFinished() {
+    activeNetworkRequests=qMax(0,activeNetworkRequests-1);
+    pumpRequests();
+}
+
+void Live5chanGateway::startNetworkAttempt(const NetworkJob &job) {
+    if (!job.owner) { networkJobFinished(); return; }
+    if (job.gatewayIndex>=gateways.size()) {
+        if (job.owner) job.callback(false,QJsonObject(),"Live Bitsocial gateways unavailable");
+        networkJobFinished();
+        return;
+    }
+
+    QNetworkRequest req(QUrl(gateways.at(job.gatewayIndex)+job.path));
     req.setRawHeader("Accept","application/json");
     req.setRawHeader("Cache-Control","no-cache");
     req.setAttribute(QNetworkRequest::CacheLoadControlAttribute,QNetworkRequest::AlwaysNetwork);
-    // IPNS gateways commonly answer 302 with a content-addressed HTTPS
-    // Location. Qt5 does not follow these by default, unlike fetch().
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                      QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setMaximumRedirectsAllowed(8);
@@ -384,22 +439,42 @@ void Live5chanGateway::fetchJson(const QString &relativePath,const Reply &callba
     QTimer::singleShot(15000,reply,[reply]() {
         if (reply->isRunning()) reply->abort();
     });
-    connect(reply,&QNetworkReply::finished,this,[this,reply,callback,relativePath,gatewayIndex]() {
+    // Reborn may close a tab while an IPNS/IPFS request is still active.
+    QObject::connect(job.owner.data(), &QObject::destroyed, reply, [reply]() {
+        if (reply->isRunning()) reply->abort();
+    });
+    connect(reply,&QNetworkReply::finished,this,[this,reply,job]() {
         const QByteArray data=reply->readAll();
-        const int code=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const bool transport=reply->error()==QNetworkReply::NoError && code>=200 && code<300;
+        const int status=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const bool transport=reply->error()==QNetworkReply::NoError
+                && status>=200 && status<300;
         QJsonParseError error;
         const QJsonDocument json=QJsonDocument::fromJson(data,&error);
-        const bool valid=transport && error.error==QJsonParseError::NoError && json.isObject();
+        const bool valid=transport && error.error==QJsonParseError::NoError
+                && json.isObject();
         reply->deleteLater();
-        if (valid) callback(true,json.object(),QString());
-        else if (gatewayIndex+1<gateways.size())
-            fetchJson(relativePath,callback,gatewayIndex+1);
-        else
-            callback(false,QJsonObject(),QString("Live gateway request failed: %1 (%2)")
-                     .arg(relativePath).arg(code));
+
+        // Never call a scanner or socket that has been destroyed.
+        if (!job.owner) { networkJobFinished(); return; }
+        if (!valid && job.gatewayIndex+1<gateways.size()) {
+            NetworkJob retry=job;
+            ++retry.gatewayIndex;
+            startNetworkAttempt(retry);
+            return;
+        }
+        // Free the slot before the callback: it may enqueue another page,
+        // close the socket or schedule the scanner for destruction.
+        activeNetworkRequests=qMax(0,activeNetworkRequests-1);
+        if (job.owner) {
+            if (valid) job.callback(true,json.object(),QString());
+            else job.callback(false,QJsonObject(),
+                    QString("Live gateway request failed: %1 (%2)")
+                    .arg(job.path).arg(status));
+        }
+        pumpRequests();
     });
 }
+
 void Live5chanGateway::respond(const QPointer<QTcpSocket> &socket,int code,
                                const QJsonObject &json) {
     if (!socket) return;
@@ -445,7 +520,9 @@ void Live5chanGateway::dispatch(const QPointer<QTcpSocket> &socket,const QUrl &u
         const QVector<FivechanLive::Board> matches=boardsFor(code);
         if (matches.isEmpty()) { respond(socket,404,QJsonObject{{"error","Unknown live 5chan board"}});return; }
         const FivechanLive::Board board=matches.first();
-        fetchJson("/ipns/"+board.publicKey,[this,socket,board](bool ok,const QJsonObject &json,const QString &error) {
+        fetchJson("/ipns/"+board.publicKey,socket.data(),
+                [this,socket,board](bool ok,const QJsonObject &json,const QString &error) {
+            if (!socket) return;
             if (!ok || !json.value("posts").isObject()) {
                 respond(socket,503,QJsonObject{{"error",error}}); return;
             }
