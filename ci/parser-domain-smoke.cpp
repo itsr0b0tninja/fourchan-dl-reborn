@@ -3,6 +3,7 @@
 #include <QUrl>
 #include "parserdomainpolicy.h"
 #include "threadurlidentity.h"
+#include "live5chanservicepolicy.h"
 
 int main(int argc, char *argv[]) {
     QCoreApplication app(argc, argv);
@@ -35,6 +36,12 @@ int main(int argc, char *argv[]) {
     if (ThreadUrlIdentity::key("https://5chan.app.evil.example/#/b/thread/cid") ==
             ThreadUrlIdentity::key("https://5chan.app/#/b/thread/cid")) return 16;
 
-    qInfo() << "PASS: parser host matching, 5chan hash-route identity, 4chan post-anchor identity";
+    const QUrl live("http://127.0.0.1:4239/12345678-1234-1234-1234-123456789abc/all");
+    if (Live5chanServicePolicy::initialTimeoutMs(live,30000) != 115000) return 17;
+    if (Live5chanServicePolicy::initialTimeoutMs(
+                QUrl("https://boards.4chan.org/b/thread/123"),30000) != 30000) return 18;
+    if (Live5chanServicePolicy::initialTimeoutMs(
+                QUrl("http://example.org/12345678-1234-1234-1234-123456789abc/all"),30000) != 30000) return 19;
+    qInfo() << "PASS: parser host matching, 5chan hash routes, per-service timeout isolation";
     return 0;
 }

@@ -86,7 +86,10 @@ int main(int argc,char **argv) {
     }
     const ParsingStatus threadStatus=parser.parseHTML(QString::fromUtf8(
             QJsonDocument(details).toJson()));
-    if (threadStatus.hasErrors) { qCritical() << "LIVE thread parser error";return 5; }
+    if (threadStatus.hasErrors || !threadStatus.hasImages ||
+            parser.getImageList().isEmpty()) {
+        qCritical() << "LIVE thread did not parse real media";return 5;
+    }
     qInfo() << "LIVE thread" << details.value("post").toObject().value("cid").toString()
             << "media attachments" << parser.getImageList().size()
             << "replies" << details.value("replies").toArray().size();

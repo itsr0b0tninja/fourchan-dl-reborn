@@ -60,6 +60,7 @@ HEADERS  += mainwindow.h \
     thumbnailview.h \
     thumbnailmetadata.h \
     mediafilepolicy.h \
+    live5chanservicepolicy.h \
     networkaccessmanager.h \
     pluginmanager.h \
     ParserPluginInterface.h \

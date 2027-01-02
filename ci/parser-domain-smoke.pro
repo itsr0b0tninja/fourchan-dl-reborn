@@ -7,4 +7,4 @@ TARGET = parser-domain-smoke
 DESTDIR = ../portable
 INCLUDEPATH += ../gui
 SOURCES += parser-domain-smoke.cpp
-HEADERS += ../gui/parserdomainpolicy.h ../gui/threadurlidentity.h
+HEADERS += ../gui/parserdomainpolicy.h ../gui/threadurlidentity.h ../gui/live5chanservicepolicy.h

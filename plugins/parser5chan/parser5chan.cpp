@@ -7,90 +7,8 @@
 #include <QJsonParseError>
 #include <QRegExp>
 #include <QHostAddress>
-#include <QUrlQuery>
 
 namespace {
-struct BoardAddress { const char *code; const char *address; };
-// Snapshot of the 5chan directory candidates from bitsocialforge/5archive.
-// A DLL update can refresh these without changing Reborn. Exact .bso addresses
-// may also be pasted directly in the 5chan URL fragment.
-const BoardAddress kBoards[] = {
-    { "3", "3dcg-posting.bso" },
-    { "a", "anime-and-manga.bso" },
-    { "adv", "advice-posting.bso" },
-    { "an", "animals-and-nature.bso" },
-    { "b", "random-nsfw.bso" },
-    { "bant", "international-nsfw.bso" },
-    { "biz", "bizraelis.bso" },
-    { "c", "anime-cute.bso" },
-    { "ck", "food-and-cooking.bso" },
-    { "co", "comics-and-cartoons.bso" },
-    { "diy", "do-it-yourself.bso" },
-    { "f", "flash-posting.bso" },
-    { "fa", "fashion-posting.bso" },
-    { "fit", "fitness-posting.bso" },
-    { "g", "technology-posting.bso" },
-    { "gd", "graphic-design.bso" },
-    { "gif", "adult-gif.bso" },
-    { "his", "history-posting.bso" },
-    { "i", "oekaki-posting.bso" },
-    { "ic", "artwork-critique.bso" },
-    { "int", "international-sfw.bso" },
-    { "jp", "otaku-culture.bso" },
-    { "k", "weapons-posting.bso" },
-    { "lit", "literature-posting.bso" },
-    { "m", "mecha-posting.bso" },
-    { "mlp", "pony-posting.bso" },
-    { "mu", "music-posting.bso" },
-    { "n", "transportation-posting.bso" },
-    { "news", "current-news.bso" },
-    { "o", "auto-posting.bso" },
-    { "out", "outdoors-posting.bso" },
-    { "p", "photography-posting.bso" },
-    { "po", "papercraft-and-origami.bso" },
-    { "pol", "nothing-is-beyond-our-reach.bso" },
-    { "pw", "professional-wrestling.bso" },
-    { "q", "5chan-feedback.bso" },
-    { "qst", "quests-posting.bso" },
-    { "r", "adult-requests.bso" },
-    { "r9k", "robot9002.bso" },
-    { "s5s", "shit-5chan-says.bso" },
-    { "sci", "science-and-math.bso" },
-    { "soc", "cams-and-meetups.bso" },
-    { "sp", "sports-posting.bso" },
-    { "t", "torrentz.bso" },
-    { "tg", "traditional-games.bso" },
-    { "toy", "toys-posting.bso" },
-    { "trash", "off-topic.bso" },
-    { "trv", "travel-posting.bso" },
-    { "tv", "television-and-film.bso" },
-    { "v", "videogames-posting.bso" },
-    { "vg", "videogame-generals.bso" },
-    { "vip", "very-important-posts.bso" },
-    { "vm", "videogames-multiplayer.bso" },
-    { "vmg", "videogames-mobile.bso" },
-    { "vp", "pokemon-posting.bso" },
-    { "vr", "retro-games.bso" },
-    { "vrpg", "videogames-rpg.bso" },
-    { "vst", "videogames-strategy.bso" },
-    { "vt", "virtual-youtubers.bso" },
-    { "w", "anime-wallpapers.bso" },
-    { "wg", "wallpapers-general.bso" },
-    { "wsg", "worksafe-gif.bso" },
-    { "wsr", "worksafe-requests.bso" },
-    { "x", "paranormal-posting.bso" },
-    { "xs", "extreme-sports.bso" }
-};
-QString addressFor(const QString &board) {
-    if (board.endsWith(".bso", Qt::CaseInsensitive) &&
-            QRegExp("^[a-zA-Z0-9.-]+\\.bso$").exactMatch(board))
-        return board;
-    for (const BoardAddress &candidate : kBoards) {
-        if (board == QLatin1String(candidate.code))
-            return QLatin1String(candidate.address);
-    }
-    return QString();
-}
 QString extensionFor(const QUrl &url) {
     const QString suffix = QFileInfo(url.path()).suffix().toLower();
     static const QStringList supported = QStringList()
@@ -231,7 +149,7 @@ ParsingStatus Parser5chan::parseHTML(QString json) {
                 // Use the actual .bso address so board-directory rotations
                 // cannot silently associate a CID with a different board.
                 threadBoard = post.value("community_address").toString().trimmed().toLower();
-                if (addressFor(threadBoard).isEmpty())
+                if (Live5chanGateway::instance()->boardsFor(threadBoard).isEmpty())
                     continue;
             }
             QUrl thread;
