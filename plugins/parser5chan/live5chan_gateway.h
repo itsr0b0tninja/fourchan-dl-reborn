@@ -32,6 +32,7 @@ public:
                 const QString &board = QString(), bool catalog = false) const;
     QVector<FivechanLive::Board> boardsFor(const QString &codeOrAddress) const;
     QStringList boardCodes() const;
+    QString codeForBoard(const QString &codeOrAddress) const;
     void fetchJson(const QString &relativePath, const Reply &callback, int gatewayIndex = 0);
     void respond(const QPointer<QTcpSocket> &socket, int code, const QJsonObject &json);
 

@@ -1,5 +1,13 @@
 # Changelog — 4chan Downloader Reborn
 
+## v1.2.4 — 5chan parser parity with Reborn
+- Match the existing 4chan parser workflow: discover only the first page (up to 15 thread URLs) for a live 5chan board or /all. No historical pagination, no 100-thread default.
+- Preserve the board-overview tab when its built-in Rescan Thread option is enabled, so Reborn's configured 30/60-second timer discovers newly listed threads. Leave existing 4chan overview settings unchanged.
+- Resolve the Bitsocial .bso community address to 5chan's canonical short board code for all generated thread URLs and the %b folder placeholder (b, g, vmg, etc). Preserve access to legacy .bso thread URLs.
+- Use /all as an overview only, avoiding a spurious all directory with the standard %b/%n path. Existing folders are not renamed or moved.
+- Bound live /all aggregation to a short first-page scan and retain the existing Reborn download queue, duplicate detection, thumbnails and progress UI.
+- Add offline tests for first-page size and folder paths, and live Windows tests for a real board, media thread, and cross-board /all.
+
 ## v1.2.3 — Replace archive with live Bitsocial data
 - Remove all 5archive requests. Read current 5chan community IPNS records and post/reply pages through the Bitsocial HTTP gateways.
 - Add a Qt-only loopback service inside the independently versioned 5chan parser DLL. No additional application, JavaScript runtime or background daemon is installed.

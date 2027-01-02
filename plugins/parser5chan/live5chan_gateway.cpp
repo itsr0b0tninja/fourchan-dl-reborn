@@ -106,9 +106,9 @@ QJsonArray boardPosts(const QJsonObject &community, const QString &address) {
 
 class LiveAllScan : public QObject {
 public:
-    LiveAllScan(Live5chanGateway *gateway, QPointer<QTcpSocket> socket, bool catalog,
+    LiveAllScan(Live5chanGateway *gateway, QPointer<QTcpSocket> socket,
                 const QStringList &selection)
-        : QObject(gateway), gateway(gateway), client(socket), catalog(catalog),
+        : QObject(gateway), gateway(gateway), client(socket),
           active(0), next(0), done(0), failed(0), ended(false) {
         const QStringList available=gateway->boardCodes();
         if (selection.isEmpty()) codes=available;
@@ -116,7 +116,8 @@ public:
             if (available.contains(code) && !codes.contains(code)) codes.append(code);
     }
     void start() {
-        QTimer::singleShot(100000,this,[this]() { finish(); });
+        // Do not run an old /all scan across multiple normal rescan ticks.
+        QTimer::singleShot(25000,this,[this]() { finish(); });
         launch();
     }
 private:
@@ -159,7 +160,8 @@ private:
             return number(a.value("activity_time")) > number(b.value("activity_time"));
         });
         QJsonArray items;
-        const int limit=catalog ? 100 : 100;
+        // First page only. Reborn owns the rescan interval and tab creation.
+        const int limit = 15;
         for (int i=0;i<sorted.size() && i<limit;i++) items.append(sorted.at(i));
         QJsonObject result;
         result.insert("posts",items);
@@ -175,7 +177,6 @@ private:
     }
     Live5chanGateway *gateway;
     QPointer<QTcpSocket> client;
-    bool catalog;
     QStringList codes;
     int active,next,done,failed;
     bool ended;
@@ -331,6 +332,13 @@ Live5chanGateway::Live5chanGateway(QObject *parent)
     connect(&server,&QTcpServer::newConnection,this,[this]() { incoming(); });
 }
 bool Live5chanGateway::ready() const { return server.isListening() && !boards.isEmpty(); }
+QString Live5chanGateway::codeForBoard(const QString &codeOrAddress) const {
+    const QString key = codeOrAddress.trimmed().toLower();
+    for (const auto &board : boards)
+        if (board.address == key || board.code == key)
+            return board.code;
+    return QString();
+}
 QStringList Live5chanGateway::boardCodes() const {
     QStringList found;
     for (const auto &b : boards) if (!found.contains(b.code)) found.append(b.code);
@@ -451,7 +459,7 @@ void Live5chanGateway::dispatch(const QPointer<QTcpSocket> &socket,const QUrl &u
         // Ordinary /all URLs omit it and scan every currently published code.
         const QStringList selection=q.queryItemValue("boards").toLower()
                 .split(',',QString::SkipEmptyParts);
-        (new LiveAllScan(this,socket,q.queryItemValue("catalog")=="1",selection))->start();
+        (new LiveAllScan(this,socket,selection))->start();
         return;
     }
     if (kind=="thread") {

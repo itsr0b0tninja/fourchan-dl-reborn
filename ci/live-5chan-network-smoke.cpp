@@ -10,6 +10,7 @@
 #include <QTimer>
 #include <QUrlQuery>
 #include "../plugins/parser5chan/parser5chan.h"
+#include "../plugins/parser5chan/live5chan_gateway.h"
 
 static QJsonObject liveGet(QNetworkAccessManager &network, const QUrl &url,
                            int timeoutMs, bool *ok) {
@@ -99,8 +100,17 @@ int main(int argc,char **argv) {
     }
     const ParsingStatus allStatus=parser.parseHTML(QString::fromUtf8(
             QJsonDocument(combined).toJson()));
-    if (!allStatus.isFrontpage || parser.getUrlList().isEmpty()) {
-        qCritical() << "LIVE /all/ did not produce thread tabs";return 7;
+    if (!allStatus.isFrontpage || parser.getUrlList().isEmpty() ||
+            parser.getUrlList().size()>15) {
+        qCritical() << "LIVE /all/ did not produce one page of thread tabs";return 7;
+    }
+    for (const QUrl &uri : parser.getUrlList()) {
+        const QString code=uri.fragment().split('/').value(1);
+        if (code.endsWith(".bso") || code=="all" ||
+                Live5chanGateway::instance()->codeForBoard(code).isEmpty()) {
+            qCritical() << "LIVE /all/ leaked a noncanonical board" << uri;
+            return 8;
+        }
     }
     qInfo() << "LIVE /all/ proved with"
             << combined.value("boards_checked").toInt()
