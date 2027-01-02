@@ -1,5 +1,14 @@
 # Changelog — 4chan Downloader Reborn
 
+## v1.2.0 — 5chan board and thread downloader
+- Add independently versioned `parser5chan.dll` with 5chan.app hash-route support. Its first backend is the public read-only 5archive JSON API, which does not require a separately installed Bitsocial node.
+- Board overview discovery for `https://5chan.app/#/b` and other mapped directory codes opens up to 15 recent, non-archived thread tabs; `#/b/catalog` opens up to 100. Thread tabs fetch original posts and replies by CID, and normal rescan controls can check for newly indexed attachments.
+- Download direct JPG/JPEG/PNG/GIF/WebP/BMP/MP4/WebM media links from both opening posts and replies, keeping filenames unique with the post CID. Non-media web links and removed/deleted/taken-down posts are excluded.
+- Broaden the existing download filename handling for third-party CDN names, hyphens and query strings, while preserving original 4chan CDN filenames. Allow safe public HTTPS preview images for 5chan videos.
+- Package the new DLL in the portable ZIP and publish it as a separate GitHub Release asset. Add a component entry to the in-app updater manifest, allowing existing Reborn installations to install the new DLL automatically.
+- Add offline Qt parser regression tests for 5chan board routing, media collection, CID checks and local-network URL protection.
+- **Data source limitation:** 5archive is an independently operated archive; content can lag behind live 5chan and its board-to-community mapping may change. The plugin does not connect directly to the Bitsocial P2P network and does not resolve third-party webpage-hosted videos.
+
 ## v1.1.1 — Thumbnail sizing improvements
 - Allow changing thumbnail width and height after thumbnails have already been added; remove the old size lock.
 - Calculate grid height from the actual caption lines, keeping hidden captions from leaving large empty gaps.

@@ -8,6 +8,7 @@
 #include <QUrl>
 #include <QRegExp>
 #include <QSize>
+#include <QHostAddress>
 
 // Keep the actual disk path separate from its optional visual caption.
 // Delete, reload, open and thumbnail-cache actions must never receive
@@ -27,6 +28,30 @@ inline QUrl videoPreviewUrl(const QString &raw) {
             url.host().compare(QLatin1String("i.4cdn.org"), Qt::CaseInsensitive) != 0 ||
             url.port(-1) != -1 || url.hasQuery() || url.hasFragment() ||
             !QRegExp("^/[a-zA-Z0-9]+/[0-9]+s\\.jpg$").exactMatch(url.path()))
+        return QUrl();
+    return url;
+}
+
+// 5chan posts often use external image hosts. Only permit direct HTTPS
+// image previews on public DNS names, never private networks or link pages.
+inline QUrl externalVideoPreviewUrl(const QString &raw) {
+    const QUrl url(raw);
+    if (!url.isValid() || url.scheme() != QLatin1String("https") ||
+            url.host().isEmpty() || !url.userInfo().isEmpty() ||
+            url.hasFragment() || url.port(-1) != -1)
+        return QUrl();
+    const QString host = url.host().toLower();
+    if (host == QLatin1String("localhost") ||
+            host.endsWith(QLatin1String(".localhost")) ||
+            host.endsWith(QLatin1String(".local")) ||
+            host.endsWith(QLatin1String(".internal")) ||
+            host.endsWith(QLatin1String(".lan")) ||
+            !QHostAddress(host).isNull() ||
+            host.startsWith(QLatin1String("i.4cdn.org.")))
+        return QUrl();
+    const QString ext = QFileInfo(url.path()).suffix().toLower();
+    if (ext != QLatin1String("jpg") && ext != QLatin1String("jpeg") &&
+            ext != QLatin1String("png") && ext != QLatin1String("webp"))
         return QUrl();
     return url;
 }

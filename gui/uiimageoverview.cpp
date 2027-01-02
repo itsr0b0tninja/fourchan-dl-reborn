@@ -1,6 +1,7 @@
 ﻿#include "uiimageoverview.h"
 #include "ui_uiimageoverview.h"
 #include "thumbnailmetadata.h"
+#include "mediafilepolicy.h"
 #include <QHBoxLayout>
 #include <QFrame>
 #include <QDir>
@@ -1008,12 +1009,11 @@ void UIImageOverview::createSupervisedDownload(QUrl url) {
             const int index = imageIndexByUrl.value(url.toString(), -1);
             if (index >= 0) {
                 expectedSize = images.at(index).expectedSize;
-                const QRegExp nameRx(__IMAGEFILE_REGEXP__, Qt::CaseInsensitive, QRegExp::RegExp2);
-                if (ui->cbOriginalFilename->isChecked()) {
-                    savePath = getSavepath() + "/" + images.at(index).originalFilename;
-                } else if (nameRx.indexIn(url.toString()) != -1) {
-                    savePath = getSavepath() + "/" + nameRx.cap(1) + nameRx.cap(2);
-                }
+                const QString fileName = MediaFilePolicy::filename(url,
+                        images.at(index).originalFilename,
+                        ui->cbOriginalFilename->isChecked());
+                if (!fileName.isEmpty())
+                    savePath = getSavepath() + "/" + fileName;
             }
         }
         requestHandler->request(url, -1, expectedSize, savePath);
@@ -1096,22 +1096,20 @@ void UIImageOverview::processRequestResponse(QUrl url, QByteArray ba, bool cache
     QLOG_TRACE() << "UIImageOverview :: Received" << ba.size() << "bytes for" << url;
     if (!_threadBlocked) {
         if (isImage(url)) {
-            const QRegExp rx(__IMAGEFILE_REGEXP__, Qt::CaseInsensitive, QRegExp::RegExp2);
-            if (rx.indexIn(requestURI) == -1) {
+            QString destination;
+            qint64 expectedSize = 0;
+            const int mediaIndex = imageIndexByUrl.value(requestURI, -1);
+            if (mediaIndex >= 0) {
+                const _IMAGE image = images.at(mediaIndex);
+                expectedSize = image.expectedSize;
+                const QString fileName = MediaFilePolicy::filename(
+                        url, image.originalFilename, ui->cbOriginalFilename->isChecked());
+                if (!fileName.isEmpty())
+                    destination = getSavepath() + "/" + fileName;
+            }
+            if (destination.isEmpty()) {
                 errorHandler(url, 503);
                 return;
-            }
-            const QString filenamePart = rx.cap(1) + rx.cap(2);
-            QString destination = getSavepath() + "/" + filenamePart;
-            qint64 expectedSize = 0;
-            for (int i = 0; i < images.count(); ++i) {
-                if (images.at(i).largeURI == requestURI) {
-                    const _IMAGE image = images.at(i);
-                    expectedSize = image.expectedSize;
-                    if (ui->cbOriginalFilename->isChecked())
-                        destination = getSavepath() + "/" + image.originalFilename;
-                    break;
-                }
             }
 
             if (ba.isEmpty() || (expectedSize > 0 && ba.size() != expectedSize)) {
@@ -1241,21 +1239,13 @@ void UIImageOverview::setCompleted(QString uri, QString filename) {
 }
 
 bool UIImageOverview::isImage(QUrl url) {
-    bool ret;
-
-    ret = false;
-
-    if (url.toString().indexOf(QRegExp(__IMAGE_REGEXP__, Qt::CaseInsensitive)) != -1)
-        ret = true;
-
-    return ret;
+    return imageIndexByUrl.contains(url.toString()) || MediaFilePolicy::isMedia(url);
 }
 
 bool UIImageOverview::getNextImage(QString* s) {
     if (!downloading)
         return false;
 
-    const QRegExp rx(__IMAGEFILE_REGEXP__, Qt::CaseInsensitive, QRegExp::RegExp2);
     for (int i = nextImageSearchIndex; i < images.count(); ++i) {
         nextImageSearchIndex = i + 1;
         _IMAGE image = images.at(i);
@@ -1265,12 +1255,10 @@ bool UIImageOverview::getNextImage(QString* s) {
                 || missingImageUrls.contains(image.largeURI))
             continue;
 
-        QString destination;
-        if (ui->cbOriginalFilename->isChecked()) {
-            destination = getSavepath() + "/" + image.originalFilename;
-        } else if (rx.indexIn(image.largeURI) >= 0) {
-            destination = getSavepath() + "/" + rx.cap(1) + rx.cap(2);
-        }
+        const QString fileName = MediaFilePolicy::filename(QUrl(image.largeURI),
+                image.originalFilename, ui->cbOriginalFilename->isChecked());
+        const QString destination = fileName.isEmpty()
+                ? QString() : getSavepath() + "/" + fileName;
 
         if (!destination.isEmpty()) {
             const QFileInfo existing(destination);
@@ -1371,13 +1359,10 @@ bool UIImageOverview::addImage(_IMAGE img) {
 
     bool fileExists = false;
     QFile file;
-    if (ui->cbOriginalFilename->isChecked()) {
-        file.setFileName(getSavepath() + "/" + img.originalFilename);
-    } else {
-        const QRegExp rx(__IMAGEFILE_REGEXP__, Qt::CaseInsensitive, QRegExp::RegExp2);
-        if (rx.indexIn(img.largeURI) != -1)
-            file.setFileName(getSavepath() + "/" + rx.cap(1) + rx.cap(2));
-    }
+    const QString fileName = MediaFilePolicy::filename(QUrl(img.largeURI),
+            img.originalFilename, ui->cbOriginalFilename->isChecked());
+    if (!fileName.isEmpty())
+        file.setFileName(getSavepath() + "/" + fileName);
 
     const QFileInfo onDisk(file.fileName());
     if (!file.fileName().isEmpty() && onDisk.isFile() && onDisk.size() > 0

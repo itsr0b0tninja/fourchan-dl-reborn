@@ -39,7 +39,7 @@ jobs:
             mingw-w64-ucrt-x86_64-qt5-imageformats
             mingw-w64-ucrt-x86_64-openssl
 
-      - name: Compile application, 4chan parser and updater
+      - name: Compile application, 4chan/5chan parsers and updater
         shell: msys2 {0}
         run: |
           set -euo pipefail
@@ -50,6 +50,10 @@ jobs:
           popd
           pushd plugins/parser4chan
           qmake-qt5 parser4chan.pro
+          mingw32-make -j2
+          popd
+          pushd plugins/parser5chan
+          qmake-qt5 parser5chan.pro
           mingw32-make -j2
           popd
           pushd updater
@@ -81,6 +85,12 @@ jobs:
           mingw32-make -j2
           qmake-qt5 thumbnail-caption-smoke.pro
           mingw32-make -j2
+          qmake-qt5 parser5chan-smoke.pro
+          mingw32-make -j2
+          # Check 5chan /b/ discovery, CID routes, safe filenames and
+          # attachment extraction against stable fixture JSON.
+          ../portable/parser5chan-smoke.exe
+          rm -f ../portable/parser5chan-smoke.exe
           # Validate parser domains without a network connection.
           ../portable/parser-domain-smoke.exe
           rm -f ../portable/parser-domain-smoke.exe
@@ -108,12 +118,14 @@ jobs:
           rm -f ../portable/legacy-runtime-smoke.exe
           popd
           echo "Built executable files:"
-          find . -maxdepth 3 -name '*.exe' -o -name 'parser4chan.dll'
+          find . -maxdepth 3 -name '*.exe' -o -name 'parser4chan.dll' -o -name 'parser5chan.dll'
           cp -v 4chan-dl-reborn.exe portable/4chan-dl-reborn.exe
           cp -v plugins/parser4chan.dll portable/plugins/parser4chan.dll
+          cp -v plugins/parser5chan.dll portable/plugins/parser5chan.dll
           cp -v updater/release/upd4t3r.exe portable/updater/upd4t3r.exe
           test -s portable/4chan-dl-reborn.exe
           test -s portable/plugins/parser4chan.dll
+          test -s portable/plugins/parser5chan.dll
           test -s portable/updater/upd4t3r.exe
           test -s portable/tls-smoke.exe
           test -s portable/streaming-smoke.exe
@@ -154,6 +166,7 @@ jobs:
 
           copy_deps portable/4chan-dl-reborn.exe portable
           copy_deps portable/plugins/parser4chan.dll portable
+          copy_deps portable/plugins/parser5chan.dll portable
           for plugin in portable/platforms/*.dll portable/imageformats/*.dll; do
             copy_deps "$plugin" portable
           done
@@ -175,7 +188,7 @@ jobs:
             'Extract this ZIP into a NEW folder; do not overwrite your original installation.' \
             'Launch 4chan-dl-reborn.exe. Use Check for Updates for future published versions.' \
             'The update service uses the GitHub repository itsr0b0tninja/fourchan-dl-reborn.' \
-            'Only the maintained 4chan parser is bundled; other legacy imageboards are not included.' \
+            'Includes the maintained 4chan parser and the 5chan/5archive plugin.' \
             > portable/PORTABLE-NOTES.txt
           test ! -d portable/styles
           test -s portable/platforms/qwindows.dll
@@ -293,6 +306,10 @@ jobs:
           $parserVersion = [regex]::Match($plugin, '_LIB_VERSION.*?(\d+\.\d+\.\d+)').Groups[1].Value
           if (-not $parserVersion) { throw 'Parser version missing.' }
           if ([version]$parserVersion -gt [version]$version) { throw 'Parser version exceeds app.' }
+          $fivePlugin = Get-Content 'plugins/parser5chan/parser5chan.pro' -Raw
+          $fiveVersion = [regex]::Match($fivePlugin, '_LIB_VERSION.*?(\d+\.\d+\.\d+)').Groups[1].Value
+          if (-not $fiveVersion) { throw '5chan parser version missing.' }
+          if ([version]$fiveVersion -gt [version]$version) { throw '5chan parser version exceeds app.' }
           "version=$version" >> $env:GITHUB_OUTPUT
           gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) {
@@ -325,19 +342,25 @@ jobs:
           $parser = Get-Content 'plugins/parser4chan/parser4chan.pro' -Raw
           $parserVersion = [regex]::Match($parser, '_LIB_VERSION.*?(\d+\.\d+\.\d+)').Groups[1].Value
           $parserBase = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$parserVersion"
+          $fiveParser = Get-Content 'plugins/parser5chan/parser5chan.pro' -Raw
+          $fiveVersion = [regex]::Match($fiveParser, '_LIB_VERSION.*?(\d+\.\d+\.\d+)').Groups[1].Value
+          if (-not $fiveVersion) { throw '5chan parser version missing.' }
+          $fiveBase = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$fiveVersion"
           New-Item -ItemType Directory -Force 'release-assets' | Out-Null
           @"
           <updates>
           <win32-qt5>
           <file name="4Chan Downloader Reborn" filename="4chan-dl-reborn.exe" type="executable" version="$env:REBORN_VERSION" source="$base/4chan-dl-reborn.exe" target="4chan-dl-reborn.exe" />
           <file name="4chan parser" filename="parser4chan.dll" type="plugin/parser" version="$parserVersion" source="$parserBase/parser4chan.dll" target="plugins/parser4chan.dll" />
+          <file name="5chan parser" filename="parser5chan.dll" type="plugin/parser" version="$fiveVersion" source="$fiveBase/parser5chan.dll" target="plugins/parser5chan.dll" />
           </win32-qt5>
           </updates>
           "@ | Set-Content -Path 'release-assets/webupdate.xml' -Encoding utf8
           @"
           4Chan Downloader Reborn $tag
 
-          Windows x64 portable package: application, 4chan parser, updater and required runtime.
+          Windows x64 portable package: application, 4chan and 5chan parsers, updater and required runtime.
+          The 5chan parser reads the public read-only 5archive API; archive freshness and availability are external.
           Download the complete portable ZIP for a new installation.
           Existing installations can use Check for Updates in the app.
           LICENSE.txt and SHA-256 checksums are provided with this release.
@@ -348,6 +371,9 @@ jobs:
           Copy-Item portable/LICENSE.txt release-assets/LICENSE.txt
           if ($parserVersion -eq $env:REBORN_VERSION) {
             Copy-Item portable/plugins/parser4chan.dll release-assets/
+          }
+          if ($fiveVersion -eq $env:REBORN_VERSION) {
+            Copy-Item portable/plugins/parser5chan.dll release-assets/
           }
           if (Test-Path 'dist/4chan-dl-reborn-win64-portable.zip') {
             Copy-Item dist/4chan-dl-reborn-win64-portable.zip release-assets/
@@ -371,11 +397,15 @@ jobs:
           parser_version="$(grep -oE '[0-9]+\.[0-9]+\.[0-9]+' plugins/parser4chan/parser4chan.pro | head -1)"
           test -n "$parser_version"
           parser_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/v$parser_version"
+          five_version="$(grep -oE '[0-9]+\.[0-9]+\.[0-9]+' plugins/parser5chan/parser5chan.pro | head -1)"
+          test -n "$five_version"
+          five_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/v$five_version"
           cat > release-assets/webupdate.xml << EOF
           <updates>
           <win32-qt5>
           <file name="4Chan Downloader Reborn" filename="4chan-dl-reborn.exe" type="executable" version="$version" source="$url/4chan-dl-reborn.exe" target="4chan-dl-reborn.exe" />
           <file name="4chan parser" filename="parser4chan.dll" type="plugin/parser" version="$parser_version" source="$parser_url/parser4chan.dll" target="plugins/parser4chan.dll" />
+          <file name="5chan parser" filename="parser5chan.dll" type="plugin/parser" version="$five_version" source="$five_url/parser5chan.dll" target="plugins/parser5chan.dll" />
           </win32-qt5>
           </updates>
           EOF
@@ -386,6 +416,9 @@ jobs:
           cp portable/LICENSE.txt release-assets/LICENSE.txt
           if test "$parser_version" = "$version"; then
             cp portable/plugins/parser4chan.dll release-assets/
+          fi
+          if test "$five_version" = "$version"; then
+            cp portable/plugins/parser5chan.dll release-assets/
           fi
           cat release-assets/webupdate.xml
 

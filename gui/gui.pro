@@ -59,6 +59,7 @@ HEADERS  += mainwindow.h \
     foldershortcuts.h \
     thumbnailview.h \
     thumbnailmetadata.h \
+    mediafilepolicy.h \
     networkaccessmanager.h \
     pluginmanager.h \
     ParserPluginInterface.h \
@@ -95,7 +96,7 @@ include(QsLog.pri)
 win32: RC_FILE = fourchan-dl-win.rc
 
 BUILDDATE = __DATE__
-VERSION = 1.1.1
+VERSION = 1.2.0
 DEFINES += BUILDDATE=$${BUILDDATE} PROGRAM_VERSION="\\\"$${VERSION}\\\"" __GUI__
 
 win32: LIBS += -lole32

@@ -3,6 +3,7 @@
 #include <QDebug>
 #include <QUrl>
 #include "thumbnailmetadata.h"
+#include "mediafilepolicy.h"
 
 static bool check(const bool good, const char *message) {
     if (!good)
@@ -85,6 +86,24 @@ int main(int argc, char **argv) {
         !check(ThumbnailMetadata::gridCellSize(QSize(350, 280), false, false, 19)
                  == QSize(366, 288), "changed icon dimensions affect cell dimensions"))
         return 6;
+
+    if (!check(MediaFilePolicy::filename(
+                QUrl("https://i.4cdn.org/b/123456.jpg"), "sample.jpg", false)
+                   == QStringLiteral("123456.jpg"), "4chan names unchanged") ||
+        !check(MediaFilePolicy::filename(
+                QUrl("https://media.example.com/files/hello-world.webp?token=xyz"),
+                "Qm123456789012-hello-world.webp", false)
+                   == QStringLiteral("Qm123456789012-hello-world.webp"),
+               "5chan media names kept even when originals disabled") ||
+        !check(MediaFilePolicy::isMedia(QUrl("https://images.example.org/a-b.webp")),
+               "WebP counts as attachment") ||
+        !check(ThumbnailMetadata::externalVideoPreviewUrl(QStringLiteral(
+                    "https://images.example.org/thumb.webp")).isValid(),
+               "external HTTPS 5chan preview") ||
+        !check(ThumbnailMetadata::externalVideoPreviewUrl(QStringLiteral(
+                    "https://127.0.0.1/thumb.jpg")).isEmpty(),
+               "no local preview requests"))
+        return 7;
 
     qInfo() << "PASS: video/extension types, four caption modes, compact"
                " grid sizes, original file paths, official HTTPS previews.";

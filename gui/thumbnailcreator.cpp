@@ -160,7 +160,9 @@ void ThumbnailCreator::go() {
 }
 
 QImage ThumbnailCreator::fetchVideoPreview(const QString &previewUri) const {
-    const QUrl url = ThumbnailMetadata::videoPreviewUrl(previewUri);
+    QUrl url = ThumbnailMetadata::videoPreviewUrl(previewUri);
+    if (url.isEmpty())
+        url = ThumbnailMetadata::externalVideoPreviewUrl(previewUri);
     if (url.isEmpty())
         return QImage();
 
@@ -170,10 +172,12 @@ QImage ThumbnailCreator::fetchVideoPreview(const QString &previewUri) const {
     QNetworkAccessManager manager;
     QNetworkRequest request(url);
     request.setRawHeader("User-Agent", FourchanRequestHeaders::defaultUserAgent());
-    request.setRawHeader("Accept", "image/jpeg,image/*;q=0.8");
-    const QString board = url.path().section('/', 1, 1);
-    request.setRawHeader("Referer", QString("https://boards.4chan.org/%1/")
-                                      .arg(board).toUtf8());
+    request.setRawHeader("Accept", "image/jpeg,image/webp,image/png,image/*;q=0.8");
+    if (url.host() == QStringLiteral("i.4cdn.org")) {
+        const QString board = url.path().section('/', 1, 1);
+        request.setRawHeader("Referer", QString("https://boards.4chan.org/%1/")
+                                          .arg(board).toUtf8());
+    }
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                          QNetworkRequest::ManualRedirectPolicy);
     QNetworkReply *reply = manager.get(request);
@@ -191,7 +195,7 @@ QImage ThumbnailCreator::fetchVideoPreview(const QString &previewUri) const {
             reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200 &&
             reply->bytesAvailable() <= 2 * 1024 * 1024) {
         const QByteArray bytes = reply->readAll();
-        result.loadFromData(bytes, "JPG");
+        result.loadFromData(bytes);
         if (result.width() > 4096 || result.height() > 4096)
             result = QImage();
     } else {
