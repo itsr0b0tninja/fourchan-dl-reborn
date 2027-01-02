@@ -367,6 +367,11 @@ void Live5chanGateway::fetchJson(const QString &relativePath,const Reply &callba
     req.setRawHeader("Accept","application/json");
     req.setRawHeader("Cache-Control","no-cache");
     req.setAttribute(QNetworkRequest::CacheLoadControlAttribute,QNetworkRequest::AlwaysNetwork);
+    // IPNS gateways commonly answer 302 with a content-addressed HTTPS
+    // Location. Qt5 does not follow these by default, unlike fetch().
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                     QNetworkRequest::NoLessSafeRedirectPolicy);
+    req.setMaximumRedirectsAllowed(8);
     QNetworkReply *reply=network.get(req);
     QTimer::singleShot(15000,reply,[reply]() {
         if (reply->isRunning()) reply->abort();
