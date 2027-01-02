@@ -1,5 +1,12 @@
 # Changelog — 4chan Downloader Reborn
 
+## v1.2.6 — 5chan CID validation and rescan stability
+- Replace QRegExp-based CID checks in the 5chan plugin and live gateway with a shared character-by-character validator for Qm base58 and bafy base32 identifiers.
+- Remove transient QRegExp construction from the plugin's live content-address and safe-name parsing paths; verify that malformed IDs cannot reach network requests.
+- Add repeated first-page /all parsing and rescan tests, including invalid CIDs and live repeated scans. The crash dump exhibited a null-pointer access inside Qt5Core while 5chan parsed CIDs; this change targets that code path.
+- Maintain the same Reborn overview/rescan/download workflow, first-page limit and canonical board folder names. No changes to the 4chan parser or application UI.
+- Test the actual Windows Qt build on live Bitsocial data before publishing.
+
 ## v1.2.5 — 5chan scanner lifetime and cancellation safety
 - Guard every 5chan thread-retrieval callback with QPointer; cancelled/closed scans must never dereference destroyed Qt objects.
 - Bind gateway requests to their scanner or socket lifetime and abort in-flight requests when the owner disappears.

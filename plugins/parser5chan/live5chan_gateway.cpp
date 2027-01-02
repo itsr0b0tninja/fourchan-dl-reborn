@@ -1,4 +1,5 @@
 #include "live5chan_gateway.h"
+#include "cidpolicy.h"
 #include <QCoreApplication>
 #include <QFile>
 #include <QHostAddress>
@@ -8,7 +9,6 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QQueue>
-#include <QRegExp>
 #include <QSet>
 #include <QTimer>
 #include <QUuid>
@@ -21,10 +21,10 @@ const QStringList gateways = QStringList()
         << "https://ipfsgateway.xyz"
         << "https://gateway.routerofbitsocial.xyz";
 bool validCid(const QString &s) {
-    return QRegExp("^(Qm[1-9A-HJ-NP-Za-km-z]{44}|bafy[a-z2-7]{20,110})$").exactMatch(s);
+    return FivechanCidPolicy::cid(s);
 }
 bool validKey(const QString &s) {
-    return QRegExp("^[a-zA-Z0-9]{20,120}$").exactMatch(s);
+    return FivechanCidPolicy::publicKey(s);
 }
 int number(const QJsonValue &v) { return v.isDouble() ? v.toInt() : 0; }
 bool flag(const QJsonObject &a, const QJsonObject &b, const QString &key) {
@@ -390,7 +390,7 @@ QUrl Live5chanGateway::urlFor(const QString &kind,const QString &value,
 void Live5chanGateway::fetchJson(const QString &relativePath, QObject *owner,
                                  const Reply &callback) {
     if (!owner) return;
-    if (!QRegExp("^/(ipns|ipfs)/[A-Za-z0-9]+$").exactMatch(relativePath)) {
+    if (!FivechanCidPolicy::contentPath(relativePath)) {
         callback(false,QJsonObject(),"Invalid Bitsocial content address");
         return;
     }

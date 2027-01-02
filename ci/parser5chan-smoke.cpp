@@ -5,6 +5,7 @@
 #include <QJsonArray>
 #include "parser5chan.h"
 #include "live5chan_gateway.h"
+#include "cidpolicy.h"
 
 static bool check(bool condition, const char *message) {
     if (!condition) qCritical() << "FAIL" << message;
@@ -173,6 +174,68 @@ int main(int argc, char **argv) {
     st=parser.parseHTML(QString::fromUtf8(QJsonDocument(manyListing).toJson()));
     if (!check(st.isFrontpage && parser.getUrlList().size()==15,
                "combined all overview limited to one first page")) return 19;
+    // CID validation used to create a temporary Qt regexp for every post.
+    // Repeatedly exercise the exact /all rescan path with valid, truncated,
+    // non-ASCII and malformed identifiers before interacting with the network.
+    const QString validV0=cid;
+    const QString validV1="bafy" + QString(55,QLatin1Char('a'));
+    if (!check(FivechanCidPolicy::cid(validV0) &&
+               FivechanCidPolicy::cid(validV1) &&
+               !FivechanCidPolicy::cid(validV0.left(45)) &&
+               !FivechanCidPolicy::cid("Qm" + QString(44,QLatin1Char('0'))) &&
+               !FivechanCidPolicy::cid("bafy" + QString(20,QLatin1Char('8'))) &&
+               !FivechanCidPolicy::cid(validV0+QString(QChar(0x2603))) &&
+               !FivechanCidPolicy::cid(QString()),
+               "CID character validators reject malformed identifiers")) return 20;
+    if (!check(FivechanCidPolicy::contentPath("/ipfs/"+cid) &&
+               FivechanCidPolicy::contentPath("/ipns/12D3KooWJkJYkuVbJQhapcVGpo8oNmsXsKmFRrFqc1SHezZW9fX8") &&
+               !FivechanCidPolicy::contentPath("/ipfs/../abc") &&
+               !FivechanCidPolicy::contentPath("/ipfs/"+cid+"?x=1") &&
+               !FivechanCidPolicy::contentPath("/ipns/"),
+               "live content paths remain confined to safe identifiers")) return 21;
+    if (!check(FivechanCidPolicy::safeMediaStem("abc.jpg-foo").startsWith("abc_jpg-foo"),
+               "media stem characters are sanitised")) return 22;
+
+    QJsonArray repeated;
+    for (int i=0;i<22;++i) {
+        const QString unique="Qm"+QString(43,QLatin1Char('a'))+
+                QString("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz").at(i);
+        QJsonObject item=post(unique);
+        item.insert("community_address",i%2 ? "technology-posting.bso" : "random-nsfw.bso");
+        repeated.append(item);
+    }
+    QJsonObject rescanListing;
+    rescanListing.insert("source","bitsocial-live");
+    rescanListing.insert("posts",repeated);
+    parser.setURL(all);
+    QStringList initial;
+    for (int iteration=0;iteration<5000;++iteration) {
+        // Alternate malformed data with the valid first-page response.
+        if (iteration%11==0) {
+            QJsonArray invalid=repeated;
+            QJsonObject first=invalid.at(0).toObject();
+            first.insert("cid","Qm" + QString(44,'0'));
+            invalid.replace(0,first);
+            rescanListing.insert("posts",invalid);
+        } else rescanListing.insert("posts",repeated);
+        st=parser.parseHTML(QString::fromUtf8(QJsonDocument(rescanListing).toJson()));
+        if (!st.isFrontpage || parser.getUrlList().size()>15 ||
+                parser.getUrlList().isEmpty()) {
+            qCritical() << "FAIL repeated /all first-page rescan" << iteration;
+            return 23;
+        }
+        const QStringList urls=[&parser]() {
+            QStringList names;
+            for (const QUrl &url : parser.getUrlList()) names << url.toString();
+            return names;
+        }();
+        if (iteration==1) initial=urls;
+        if (iteration%11!=0 && urls!=initial) {
+            qCritical() << "FAIL duplicate thread identities changed between rescans";
+            return 24;
+        }
+    }
+    qInfo() << "PASS 5000 repeated 5chan /all rescans and CID validation";
     qInfo() << "PASS 5chan parser parity: first page, short board folders, live source, media";
     return 0;
 }

@@ -1,11 +1,11 @@
 #include "parser5chan.h"
+#include "cidpolicy.h"
 #include "live5chan_gateway.h"
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
-#include <QRegExp>
 #include <QHostAddress>
 
 namespace {
@@ -17,8 +17,7 @@ QString extensionFor(const QUrl &url) {
     return supported.contains(suffix) ? suffix : QString();
 }
 bool isCid(const QString &value) {
-    return QRegExp("^(Qm[1-9A-HJ-NP-Za-km-z]{44}|bafy[a-z2-7]{20,110})$")
-            .exactMatch(value);
+    return FivechanCidPolicy::cid(value);
 }
 bool isSafePublicMediaUrl(const QUrl &url) {
     if (!url.isValid() || (url.scheme() != "https" && url.scheme() != "http") ||
@@ -32,7 +31,7 @@ bool isSafePublicMediaUrl(const QUrl &url) {
 }
 QString safeFilename(const QString &cid, const QUrl &url, const QString &suffix) {
     QString basename = QFileInfo(url.path()).completeBaseName();
-    basename.replace(QRegExp("[^A-Za-z0-9_-]"), "_");
+    basename=FivechanCidPolicy::safeMediaStem(basename);
     if (basename.isEmpty()) basename = "attachment";
     basename = basename.left(65);
     return QString("%1-%2.%3").arg(cid.left(14), basename, suffix);
