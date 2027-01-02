@@ -40,7 +40,6 @@ private:
     void parseMedia(const QJsonObject &post);
     QString boardCode;
     QString threadCid;
-    bool catalogMode;
     QList<_IMAGE> images;
     QList<QUrl> threads;
     ParsingStatus status;

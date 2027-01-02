@@ -39,7 +39,7 @@ QString safeFilename(const QString &cid, const QUrl &url, const QString &suffix)
 }
 }
 
-Parser5chan::Parser5chan() : catalogMode(false) { resetResult(); }
+Parser5chan::Parser5chan() { resetResult(); }
 QString Parser5chan::getAuthor() { return "4Chan Downloader Reborn contributors"; }
 QString Parser5chan::getPluginName() { return "5chan.app Live Bitsocial Parser"; }
 QString Parser5chan::getVersion() { return _LIB_VERSION; }
@@ -64,7 +64,9 @@ void Parser5chan::setURL(QUrl url) {
     const QStringList route = url.fragment().split('/', QString::SkipEmptyParts);
     if (route.isEmpty()) return;
     boardCode = route.at(0).toLower();
-    catalogMode = route.size() >= 2 && route.at(1) == "catalog";
+    // Old .bso URLs still load, but %b always resolves to a board letter.
+    const QString code = Live5chanGateway::instance()->codeForBoard(boardCode);
+    if (!code.isEmpty()) boardCode = code;
     threadCid = route.size() >= 3 && route.at(1) == "thread" ? route.at(2) : QString();
 }
 
@@ -145,12 +147,10 @@ ParsingStatus Parser5chan::parseHTML(QString json) {
                 continue;
             QString threadBoard = boardCode;
             if (boardCode == QLatin1String("all")) {
-                // A global result belongs to a real community, not /all/.
-                // Use the actual .bso address so board-directory rotations
-                // cannot silently associate a CID with a different board.
-                threadBoard = post.value("community_address").toString().trimmed().toLower();
-                if (Live5chanGateway::instance()->boardsFor(threadBoard).isEmpty())
-                    continue;
+                // Give Reborn the canonical short board code, not a .bso name.
+                threadBoard = Live5chanGateway::instance()->codeForBoard(
+                        post.value("community_address").toString());
+                if (threadBoard.isEmpty()) continue;
             }
             QUrl thread;
             thread.setScheme("https");
@@ -158,8 +158,8 @@ ParsingStatus Parser5chan::parseHTML(QString json) {
             thread.setPath("/");
             thread.setFragment(QString("/%1/thread/%2").arg(threadBoard, cid));
             threads << thread;
-            if (++count >= (catalogMode || boardCode == QLatin1String("all") ? 100 : 15))
-                break;
+            // The first overview page only, exactly as the 4chan parser.
+            if (++count >= 15) break;
         }
         return status;
     }
@@ -184,7 +184,8 @@ ParsingStatus Parser5chan::parseHTML(QString json) {
 
 QString Parser5chan::parseSavepath(QString path) {
     path.replace("%n", threadCid);
-    path.replace("%b", boardCode);
+    // /all is only an overview; thread children resolve to b, g, vmg, etc.
+    path.replace("%b", boardCode == QLatin1String("all") ? QString() : boardCode);
     path.replace("%h", QStringLiteral("5chan.app"));
     path.replace("%a", QString());
     return path;

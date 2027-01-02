@@ -1171,13 +1171,27 @@ void UIImageOverview::processRequestResponse(QUrl url, QByteArray ba, bool cache
                         emit createTabRequest(newTab.join(";;"));
                     }
 
-                    if (settings->value("options/close_overview_threads", true).toBool()) {
+                    // A monitored 5chan overview must remain open so Reborn's
+                    // own per-tab timer can discover new first-page threads.
+                    // Preserve the existing 4chan auto-close preference.
+                    const bool isMonitored5chanOverview =
+                            ui->cbRescan->isChecked() &&
+                            QUrl(ui->leURI->text()).host().compare(
+                                    QStringLiteral("5chan.app"), Qt::CaseInsensitive) == 0;
+                    if (settings->value("options/close_overview_threads", true).toBool() &&
+                            !isMonitored5chanOverview) {
                         emit closeRequest(this, 0);
                     }
                     else {
                         if (status.hasTitle) {
                             ui->lTitle->setText(HTML::decode(iParser->getThreadTitle()));
                             ui->lTitle2->setText(HTML::decode(iParser->getThreadTitle()));
+                        }
+                        // The overview has no media itself. It is successfully
+                        // monitoring its first page through the existing timer.
+                        if (isMonitored5chanOverview) {
+                            setTabTitle("Finished");
+                            setStatus("Finished");
                         }
                     }
                 }

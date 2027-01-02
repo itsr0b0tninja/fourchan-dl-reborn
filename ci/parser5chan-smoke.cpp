@@ -92,10 +92,10 @@ int main(int argc, char **argv) {
     st = parser.parseHTML(QString::fromUtf8(QJsonDocument(globalListing).toJson()));
     if (!check(st.isFrontpage && parser.getUrlList().size() == 2 &&
                parser.getUrlList()[0].toString() ==
-                   "https://5chan.app/#/random-nsfw.bso/thread/" + cid &&
+                   "https://5chan.app/#/b/thread/" + cid &&
                parser.getUrlList()[1].toString() ==
-                   "https://5chan.app/#/technology-posting.bso/thread/" + oldCid,
-               "global feed preserves each thread's real board and excludes invalid/deleted"))
+                   "https://5chan.app/#/g/thread/" + oldCid,
+               "global feed emits canonical board codes and excludes invalid/deleted"))
         return 8;
     parser.setURL(parser.getUrlList()[0]);
     if (!check(parser.alterUrl(parser.getUrlList()[0]).host() == "127.0.0.1" &&
@@ -132,6 +132,47 @@ int main(int argc, char **argv) {
                normalized.value("link").toString().endsWith("photo.jpg"),
                "live signed record maps to downloader media")) return 13;
 
-    qInfo() << "PASS 5chan live board, /all, CID, media, source guards";
+    // %b must always follow Reborn's short board conventions.
+    if (!check(Live5chanGateway::instance()->codeForBoard("random-nsfw.bso")=="b" &&
+               Live5chanGateway::instance()->codeForBoard("technology-posting.bso")=="g" &&
+               Live5chanGateway::instance()->codeForBoard("b")=="b",
+               "Bitsocial addresses map back to canonical short board codes")) return 14;
+    parser.setURL(QUrl("https://5chan.app/#/random-nsfw.bso/thread/" + cid));
+    if (!check(parser.parseSavepath("D:/5/%b/%n") ==
+               "D:/5/b/" + cid,"legacy .bso thread path canonicalizes to /b")) return 15;
+    parser.setURL(all);
+    if (!check(parser.parseSavepath("D:/5/%b/%n")==QString("D:/5//"),
+               "global overview does not create an all directory")) return 16;
+    parser.setURL(QUrl("https://5chan.app/#/vmg"));
+    if (!check(parser.parseSavepath("D:/5/%b/%n")==QString("D:/5/vmg/"),
+               "individual board short-code path")) return 17;
+
+    // An overview that contains more than a page must return ONLY 15 URLs.
+    QJsonArray many;
+    for (int i=0;i<25;++i) {
+        // Test same page size with unique valid CIDs from fixture and skip
+        // duplicates separately; generated base58 IDs remain correctly shaped.
+        const QString uniqueCid = "Qm" + QString(43,'a') +
+                QString("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz").at(i);
+        many.append(post(uniqueCid));
+    }
+    QJsonObject manyListing;
+    manyListing.insert("posts",many);
+    manyListing.insert("source","bitsocial-live");
+    parser.setURL(board);
+    st=parser.parseHTML(QString::fromUtf8(QJsonDocument(manyListing).toJson()));
+    if (!check(st.isFrontpage && parser.getUrlList().size()==15,
+               "single board limited to one first page")) return 18;
+    parser.setURL(all);
+    for (int i=0;i<many.size();++i) {
+        QJsonObject item=many.at(i).toObject();
+        item.insert("community_address","random-nsfw.bso");
+        many.replace(i,item);
+    }
+    manyListing.insert("posts",many);
+    st=parser.parseHTML(QString::fromUtf8(QJsonDocument(manyListing).toJson()));
+    if (!check(st.isFrontpage && parser.getUrlList().size()==15,
+               "combined all overview limited to one first page")) return 19;
+    qInfo() << "PASS 5chan parser parity: first page, short board folders, live source, media";
     return 0;
 }
