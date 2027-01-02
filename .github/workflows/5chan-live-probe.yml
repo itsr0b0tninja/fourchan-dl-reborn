@@ -19,6 +19,8 @@ jobs:
             mingw-w64-ucrt-x86_64-make
             mingw-w64-ucrt-x86_64-qt5-base
             mingw-w64-ucrt-x86_64-qt5-tools
+            mingw-w64-ucrt-x86_64-qt5-svg
+            mingw-w64-ucrt-x86_64-qt5-imageformats
             mingw-w64-ucrt-x86_64-openssl
       - name: Compile standalone live 5chan DLL and Qt tests
         shell: msys2 {0}
@@ -38,6 +40,20 @@ jobs:
           test -s plugins/parser5chan.dll
           test -s portable/parser5chan-smoke.exe
           test -s portable/live-5chan-network-smoke.exe
+      - name: Compile Reborn host and verify scoped timeout rules
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          pushd gui
+          qmake-qt5 gui.pro
+          mingw32-make -j2
+          popd
+          pushd ci
+          qmake-qt5 parser-domain-smoke.pro
+          mingw32-make -j2
+          popd
+          portable/parser-domain-smoke.exe
+          test -s 4chan-dl-reborn.exe
       - name: Check live parser without network
         shell: msys2 {0}
         run: |
