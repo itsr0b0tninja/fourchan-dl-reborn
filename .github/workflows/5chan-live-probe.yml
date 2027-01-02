@@ -1,0 +1,22 @@
+name: Probe 5chan live Bitsocial protocol (isolated)
+on:
+  push:
+    branches: [test-live-5chan-protocol]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  live-network-proof:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install live protocol client
+        shell: pwsh
+        run: npm install --prefix ci/liveprobe --no-save --no-package-lock --omit=dev @pkcprotocol/pkc-js@0.0.200
+      - name: Prove current board, post page and thread from P2P network
+        shell: pwsh
+        run: node ci/liveprobe/probe.mjs
